@@ -13,8 +13,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.RejectedExecutionException;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -27,7 +29,9 @@ public final class RemoteContextTranslator {
         void completed(String thai, String error);
     }
 
-    private final ExecutorService pool=Executors.newSingleThreadExecutor();
+    private final ThreadPoolExecutor pool=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(1),new ThreadPoolExecutor.DiscardOldestPolicy());
+    private volatile boolean closed;
     private final Handler main=new Handler(Looper.getMainLooper());
 
     public void translate(String endpoint,String clientToken,String mode,String chinese,
@@ -37,7 +41,9 @@ public final class RemoteContextTranslator {
             main.post(()->callback.completed(null,"Cloud backend is not configured"));
             return;
         }
-        pool.execute(()->{
+        if(closed) return;
+        try {pool.execute(()->{
+            if(closed) return;
             HttpsURLConnection connection=null;
             try {
                 URL url=new URL(endpoint);
@@ -79,16 +85,16 @@ public final class RemoteContextTranslator {
                 }
                 String thai=new JSONObject(json.toString()).optString("thai","").trim();
                 if (thai.isEmpty()) throw new IllegalStateException("Empty translation");
-                main.post(()->callback.completed(thai,null));
+                main.post(()->{if(!closed) callback.completed(thai,null);});
             } catch(Exception failure) {
                 // Do not expose backend keys or transcript in UI/logs.
                 String reason=failure.getClass().getSimpleName();
-                main.post(()->callback.completed(null,reason));
+                main.post(()->{if(!closed) callback.completed(null,reason);});
             } finally {
                 if (connection!=null) connection.disconnect();
             }
-        });
+        });} catch(RejectedExecutionException e) {if(!closed) main.post(()->callback.completed(null,"Cloud queue unavailable"));}
     }
 
-    public void close() {pool.shutdownNow();}
+    public void close() {closed=true;pool.shutdownNow();}
 }

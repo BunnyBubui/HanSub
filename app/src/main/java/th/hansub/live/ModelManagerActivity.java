@@ -1,5 +1,7 @@
 package th.hansub.live;
 
+import th.hansub.live.security.CredentialStore;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
@@ -134,7 +136,7 @@ public class ModelManagerActivity extends Activity {
         root.addView(endpoint);
         gap(8);
         EditText token=field("Client token (ไม่ใช่ Gemini API key)",true);
-        token.setText(getSharedPreferences("hansub",MODE_PRIVATE).getString("proxy_token",""));
+        token.setText(CredentialStore.read(this));
         root.addView(token);
         gap(9);
         label("ชื่อจีน=ชื่อไทย (หนึ่งชื่อต่อบรรทัด)",13,Color.WHITE,true);
@@ -154,9 +156,12 @@ public class ModelManagerActivity extends Activity {
                 feedback.setText("ต้องใช้ HTTPS URL ที่ลงท้าย /translate และ Client token อย่างน้อย 16 ตัว");
                 return;
             }
+            if(!CredentialStore.save(this,secret)) {
+                feedback.setText("บันทึก token แบบเข้ารหัสไม่สำเร็จ โปรดลองใหม่");
+                return;
+            }
             getSharedPreferences("hansub",MODE_PRIVATE).edit()
                 .putString("proxy_url",url)
-                .putString("proxy_token",secret)
                 .putString("character_names",names.getText().toString())
                 .apply();
             feedback.setText("บันทึกแล้ว • ใช้กับการแปลครั้งถัดไป");
