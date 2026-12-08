@@ -9,10 +9,6 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.graphics.Color;
-import android.graphics.PixelFormat;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -23,19 +19,13 @@ import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
-import android.view.Gravity;
-import android.view.MotionEvent;
-import android.view.WindowManager;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
-import com.google.mlkit.common.model.DownloadConditions;
-import com.google.mlkit.nl.translate.TranslateLanguage;
-import com.google.mlkit.nl.translate.Translation;
-import com.google.mlkit.nl.translate.Translator;
-import com.google.mlkit.nl.translate.TranslatorOptions;
 
 import java.util.ArrayList;
+import th.hansub.live.core.SegmentCoordinator;
+import th.hansub.live.translation.LocalTranslationEngine;
+import th.hansub.live.overlay.SubtitleOverlay;
+import th.hansub.live.security.CredentialStore;
 
 /**
  * Source: microphone through the system recognizer. Does not capture other applications'
@@ -48,19 +38,17 @@ public class LiveTranslateService extends Service implements RecognitionListener
     private static final int NOTIFICATION_ID=201;
     private final Handler main=new Handler(Looper.getMainLooper());
     private SpeechRecognizer recognizer;
-    private Translator direct, chineseEnglish, englishThai;
+    private LocalTranslationEngine local;
+    private final SegmentCoordinator segments=new SegmentCoordinator();
     private String mode=ModelCatalog.FAST;
     private boolean running,modelsReady;
-    private int generation,retries,cloudAppliedTicket=-1;
+    private int retries;
     private long lastPartialAt;
     private String lastPartial="";
     private final DialogueContext dialogue=new DialogueContext(6);
     private RemoteContextTranslator contextual;
     private String remoteUrl="", clientToken="";
-    private WindowManager windows;
-    private LinearLayout overlay;
-    private TextView zhView,thView;
-    private WindowManager.LayoutParams params;
+    private SubtitleOverlay subtitleOverlay;
 
     @Override public IBinder onBind(Intent intent) {return null;}
 
@@ -84,13 +72,13 @@ public class LiveTranslateService extends Service implements RecognitionListener
         }
         running=true;
         getSharedPreferences("hansub",MODE_PRIVATE).edit().putBoolean("running",true).apply();
-        createOverlay();
-        if (overlay==null) {stopSelf();return START_NOT_STICKY;}
+        subtitleOverlay=new SubtitleOverlay(this);
+        if (!subtitleOverlay.open()) {stopSelf();return START_NOT_STICKY;}
         mode=ModelCatalog.normalizeMode(
                 getSharedPreferences("hansub",MODE_PRIVATE).getString("translation_mode",ModelCatalog.FAST));
         dialogue.parseNames(getSharedPreferences("hansub",MODE_PRIVATE).getString("character_names",""));
         remoteUrl=getSharedPreferences("hansub",MODE_PRIVATE).getString("proxy_url","");
-        clientToken=getSharedPreferences("hansub",MODE_PRIVATE).getString("proxy_token","");
+        clientToken=CredentialStore.read(this);
         if (ModelCatalog.isCloud(mode)) contextual=new RemoteContextTranslator();
         caption("中文 → ไทย","กำลังเตรียมโมเดล…");
         prepareTranslation();
@@ -111,29 +99,13 @@ public class LiveTranslateService extends Service implements RecognitionListener
                 .setOngoing(true).setCategory(Notification.CATEGORY_SERVICE).build();
     }
 
-    private Translator translator(String source,String target) {
-        return Translation.getClient(new TranslatorOptions.Builder()
-                .setSourceLanguage(source).setTargetLanguage(target).build());
-    }
-
     private void prepareTranslation() {
-        DownloadConditions conditions=new DownloadConditions.Builder().build();
-        if (ModelCatalog.PIVOT.equals(mode)) {
-            chineseEnglish=translator(TranslateLanguage.CHINESE,TranslateLanguage.ENGLISH);
-            englishThai=translator(TranslateLanguage.ENGLISH,TranslateLanguage.THAI);
-            chineseEnglish.downloadModelIfNeeded(conditions)
-                .addOnSuccessListener(v->{
-                    if (!running) return;
-                    englishThai.downloadModelIfNeeded(conditions)
-                        .addOnSuccessListener(v2->readyForSpeech())
-                        .addOnFailureListener(this::modelFailed);
-                }).addOnFailureListener(this::modelFailed);
-        } else {
-            direct=translator(TranslateLanguage.CHINESE,TranslateLanguage.THAI);
-            direct.downloadModelIfNeeded(conditions)
-                .addOnSuccessListener(v->readyForSpeech())
-                .addOnFailureListener(this::modelFailed);
-        }
+        local=new LocalTranslationEngine(mode);
+        local.prepare((unused,error)->{
+            if(!running) return;
+            if(error==null) readyForSpeech();
+            else modelFailed(error instanceof Exception ? (Exception)error : new RuntimeException(error));
+        });
     }
 
     private void modelFailed(Exception error) {
@@ -216,18 +188,17 @@ public class LiveTranslateService extends Service implements RecognitionListener
 
     private void translate(String chinese,boolean finalResult,java.util.List<String> previous) {
         if (!running) return;
-        final int ticket=++generation;
+        final SegmentCoordinator.Ticket ticket=segments.issue(finalResult);
         final long startedAt=SystemClock.elapsedRealtime();
-        caption(chinese,"กำลังแปล…");
+        // Keep the last readable caption until the next translation arrives.
         if (finalResult && ModelCatalog.isCloud(mode) && contextual!=null
                 && remoteUrl.startsWith("https://") && !clientToken.trim().isEmpty()) {
             // Optimistic fast caption while the contextual model works online.
             translateOffline(ticket,chinese,startedAt,true,ModelCatalog.FAST);
             contextual.translate(remoteUrl,clientToken,mode,chinese,previous,dialogue.glossary(),
                 (thai,error)->{
-                    if (!running || ticket!=generation) return;
-                    if (thai!=null && !thai.trim().isEmpty()) {
-                        cloudAppliedTicket=ticket;
+                    if (!running || !segments.isCurrent(ticket)) return;
+                    if (thai!=null && !thai.trim().isEmpty() && segments.acceptCloud(ticket)) {
                         display(ticket,chinese,thai,mode,startedAt,true);
                     }
                     // On failure keep the already displayed ML Kit subtitle.
@@ -238,37 +209,25 @@ public class LiveTranslateService extends Service implements RecognitionListener
         translateOffline(ticket,chinese,startedAt,finalResult,localMode);
     }
 
-    private void translateOffline(int ticket,String chinese,long startedAt,
+    private void translateOffline(SegmentCoordinator.Ticket ticket,String chinese,long startedAt,
                                   boolean finalResult,String localMode) {
-        if (!running || ticket!=generation) return;
-        if (ModelCatalog.PIVOT.equals(localMode)) {
-            if (chineseEnglish==null || englishThai==null) return;
-            chineseEnglish.translate(chinese)
-                .addOnSuccessListener(english->{
-                    if (!running || ticket!=generation) return;
-                    englishThai.translate(english)
-                        .addOnSuccessListener(thai->display(ticket,chinese,thai,localMode,startedAt,finalResult))
-                        .addOnFailureListener(e->translationFailed(ticket,chinese));
-                }).addOnFailureListener(e->translationFailed(ticket,chinese));
-        } else if (direct!=null) {
-            direct.translate(chinese)
-                .addOnSuccessListener(thai->display(ticket,chinese,thai,localMode,startedAt,finalResult))
-                .addOnFailureListener(e->translationFailed(ticket,chinese));
-        }
+        if(!running || !segments.isCurrent(ticket) || local==null) return;
+        local.translate(chinese,(thai,error)->{
+            if(!running || !segments.acceptLocal(ticket)) return;
+            if(error==null && thai!=null) display(ticket,chinese,thai,localMode,startedAt,finalResult);
+            else translationFailed(ticket,chinese);
+        });
     }
 
-    private void display(int ticket,String chinese,String thai,String effectiveMode,
+    private void display(SegmentCoordinator.Ticket ticket,String chinese,String thai,String effectiveMode,
                          long startedAt,boolean finalResult) {
-        if (!running || ticket!=generation) return;
-        if (cloudAppliedTicket==ticket && ModelCatalog.FAST.equals(effectiveMode)) return;
+        if(!running || !segments.isCurrent(ticket)) return;
         caption(chinese,thai);
-        if (finalResult) {
-            TranslationStats.record(this,effectiveMode,SystemClock.elapsedRealtime()-startedAt);
-        }
+        if(finalResult) TranslationStats.record(this,effectiveMode,SystemClock.elapsedRealtime()-startedAt);
     }
 
-    private void translationFailed(int ticket,String chinese) {
-        if (running && ticket==generation) caption(chinese,"แปลไม่สำเร็จ โปรดลองใหม่");
+    private void translationFailed(SegmentCoordinator.Ticket ticket,String chinese) {
+        if(running && segments.acceptLocal(ticket)) caption(chinese,"แปลไม่สำเร็จ โปรดลองใหม่");
     }
 
     @Override public void onReadyForSpeech(Bundle data) {retries=0;}
@@ -286,6 +245,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
     @Override public void onError(int code) {
         if (!running) return;
         lastPartial="";
+        segments.abandonPartial();
         if (code==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
             failure("ไม่มีสิทธิ์ไมโครโฟน");return;
         }
@@ -304,101 +264,25 @@ public class LiveTranslateService extends Service implements RecognitionListener
     }
     @Override public void onEvent(int eventType,Bundle data) {}
 
-    private void createOverlay() {
-        try {
-            windows=(WindowManager)getSystemService(WINDOW_SERVICE);
-            overlay=new LinearLayout(this);
-            overlay.setOrientation(LinearLayout.VERTICAL);
-            overlay.setGravity(Gravity.CENTER);
-            overlay.setPadding(dp(13),dp(10),dp(13),dp(11));
-            GradientDrawable bg=new GradientDrawable();
-            bg.setColor(0xe811151a);
-            bg.setCornerRadius(dp(15));
-            bg.setStroke(dp(1),0x77f4bd7e);
-            overlay.setBackground(bg);
-            zhView=new TextView(this);
-            zhView.setGravity(Gravity.CENTER);
-            zhView.setTextSize(14);
-            zhView.setMaxLines(2);
-            zhView.setTextColor(0xfff4bd7e);
-            overlay.addView(zhView,new LinearLayout.LayoutParams(-1,-2));
-            thView=new TextView(this);
-            thView.setGravity(Gravity.CENTER);
-            thView.setTextSize(20);
-            thView.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-            thView.setMaxLines(3);
-            thView.setTextColor(Color.WHITE);
-            LinearLayout.LayoutParams thaiParams=new LinearLayout.LayoutParams(-1,-2);
-            thaiParams.topMargin=dp(4);
-            overlay.addView(thView,thaiParams);
-            params=new WindowManager.LayoutParams(
-                    getResources().getDisplayMetrics().widthPixels-dp(26),
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        |WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        |WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT);
-            params.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;
-            params.y=dp(85);
-            overlay.setOnTouchListener(new android.view.View.OnTouchListener(){
-                float previousY;
-                @Override public boolean onTouch(android.view.View view,MotionEvent event) {
-                    if (event.getActionMasked()==MotionEvent.ACTION_DOWN) {
-                        previousY=event.getRawY();return true;
-                    }
-                    if (event.getActionMasked()==MotionEvent.ACTION_MOVE) {
-                        int delta=Math.round(event.getRawY()-previousY);
-                        previousY=event.getRawY();
-                        params.y=Math.max(dp(12),Math.min(
-                            getResources().getDisplayMetrics().heightPixels-dp(120),params.y-delta));
-                        if (windows!=null) windows.updateViewLayout(overlay,params);
-                        return true;
-                    }
-                    return event.getActionMasked()==MotionEvent.ACTION_UP;
-                }
-            });
-            windows.addView(overlay,params);
-        } catch (RuntimeException error) {
-            overlay=null;
-        }
-    }
-
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        if (windows!=null && overlay!=null && params!=null) {
-            params.width=getResources().getDisplayMetrics().widthPixels-dp(26);
-            try {windows.updateViewLayout(overlay,params);}
-            catch (RuntimeException ignored) {}
-        }
+        if(subtitleOverlay!=null) subtitleOverlay.onConfigurationChanged(config);
     }
 
     private void caption(String chinese,String thai) {
-        main.post(()->{
-            if (zhView!=null && thView!=null && running) {
-                zhView.setText(chinese);
-                thView.setText(thai);
-            }
-        });
+        main.post(()->{if(running && subtitleOverlay!=null) subtitleOverlay.show(chinese,thai);});
     }
-
-    private int dp(float value) {return Math.round(value*getResources().getDisplayMetrics().density);}
 
     @Override public void onDestroy() {
         running=false;
         modelsReady=false;
-        generation++;
+        segments.invalidate();
         getSharedPreferences("hansub",MODE_PRIVATE).edit().putBoolean("running",false).apply();
         main.removeCallbacksAndMessages(null);
         if (recognizer!=null) {recognizer.cancel();recognizer.destroy();recognizer=null;}
-        if (direct!=null) {direct.close();direct=null;}
-        if (chineseEnglish!=null) {chineseEnglish.close();chineseEnglish=null;}
-        if (englishThai!=null) {englishThai.close();englishThai=null;}
+        if(local!=null){local.close();local=null;}
         if (contextual!=null) {contextual.close();contextual=null;}
-        if (windows!=null && overlay!=null) {
-            try {windows.removeViewImmediate(overlay);}catch (RuntimeException ignored) {}
-        }
-        overlay=null;
+        if(subtitleOverlay!=null){subtitleOverlay.close();subtitleOverlay=null;}
         super.onDestroy();
     }
 }
