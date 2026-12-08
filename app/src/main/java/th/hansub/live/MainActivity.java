@@ -88,6 +88,13 @@ public class MainActivity extends Activity {
         card.addView(stop);
         space(20);
 
+        add("Screen Capture • Preview",20,Color.WHITE,true);
+        space(8);
+        add("เลือกพื้นที่ซับและทดสอบการจับภาพ ยังไม่เปิด OCR",14,MUTED,false);
+        Button capture=button("ตั้งค่าพื้นที่จับภาพ",ACCENT,BG);
+        capture.setOnClickListener(v -> startActivity(new Intent(this,th.hansub.live.capture.CaptureActivity.class)));
+        body.addView(capture);
+        space(20);
         add("AI Model Manager",20,Color.WHITE,true);
         space(8);
         add("เลือกโหมดแปลและดาวน์โหลด/ลบโมเดลจีน ไทย และอังกฤษได้จากในแอป",14,MUTED,false);
@@ -118,6 +125,7 @@ public class MainActivity extends Activity {
     }
 
     private void startTranslation() {
+        if(th.hansub.live.capture.CaptureService.active){status.setText("หยุดจับภาพหน้าจอก่อนใช้ไมโครโฟน");return;}
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},REQUEST_MIC);
             return;
