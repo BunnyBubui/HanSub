@@ -54,10 +54,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cp dist/app-debug.apk dist/HanSub-debug.apk
-          TAG="v0.4.0-preview"
+          TAG="v0.5.0-preview"
           if ! gh release view "$TAG" --repo "$GH_REPO" > /dev/null 2>&1; then
             gh release create "$TAG" --repo "$GH_REPO" \
-              --target "$GITHUB_SHA" --title "HanSub v0.4 Preview (Debug APK)" \
+              --target "$GITHUB_SHA" --title "HanSub v0.5 Preview (Debug APK)" \
               --prerelease \
               --notes "Pre-release Android debug build. Supports Mandarin live subtitles, ML Kit translation, model manager, and optional cloud context mode. Cloud mode requires your own HTTPS backend. Not yet validated on physical devices."
           fi

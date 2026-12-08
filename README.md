@@ -1,4 +1,4 @@
-# HanSub v0.4 — Chinese → Thai Live Subtitles
+# HanSub v0.5 — Chinese → Thai Live Subtitles
 
 A native Android preview for near-real-time Mandarin subtitle translation.
 
@@ -7,7 +7,7 @@ A native Android preview for near-real-time Mandarin subtitle translation.
 When [Android Build](https://github.com/BunnyBubui/HanSub/actions/workflows/android-build.yml)
 passes on `main`, the public **pre-release debug APK** is published at:
 
-**[HanSub-debug.apk](https://github.com/BunnyBubui/HanSub/releases/download/v0.4.0-preview/HanSub-debug.apk)**
+**[HanSub-debug.apk](https://github.com/BunnyBubui/HanSub/releases/download/v0.5.0-preview/HanSub-debug.apk)**
 
 If the asset is missing, check the workflow logs; do **not** consider a failed or
 unverified build downloadable. The debug APK is test-only, not a production release.
@@ -81,3 +81,7 @@ server example under `backend/`.
 ## v0.4 core architecture
 
 See [Phase 1 regression checklist](docs/PHASE_1_REGRESSION.md). New capture and dubbing modes are intentionally disabled. The previous v0.3 preview remains at its original release tag.
+
+## v0.5 screen capture preview
+
+Screen Capture → choose a named profile and portrait/landscape ROI (1–4 regions), save, and grant Android screen sharing consent. This preview counts sampled/updated regions only. It does not perform OCR or save screenshots. Stop from notification or capture screen. See [Phase 2 checklist](docs/PHASE_2_CAPTURE.md). Previous microphone translation remains available; stop capture before starting microphone mode.
