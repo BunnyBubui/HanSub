@@ -13,6 +13,7 @@ public final class LocalTranslationEngine implements PipelineContracts.Translati
     private final boolean pivot;
     private Translator direct, chineseEnglish, englishThai;
     private boolean closed;
+    private final TranslationCache<String> cache=new TranslationCache<>(128);
     public LocalTranslationEngine(String mode) {pivot=ModelCatalog.PIVOT.equals(mode);}
     private Translator client(String source,String target) {
         return Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(source)
@@ -38,19 +39,26 @@ public final class LocalTranslationEngine implements PipelineContracts.Translati
     }
     @Override public void translate(String text,PipelineContracts.Result<String> cb) {
         if(closed) return;
+        String cached=cache.get(text);
+        if(cached!=null){cb.complete(cached,null);return;}
+        PipelineContracts.Result<String> result=(thai,error)->{
+            if(closed) return;
+            if(error==null) cache.put(text,thai);
+            cb.complete(thai,error);
+        };
         if(pivot && chineseEnglish!=null && englishThai!=null) {
             chineseEnglish.translate(text).addOnSuccessListener(english->{
                 if(!closed) englishThai.translate(english)
-                    .addOnSuccessListener(thai->{if(!closed) cb.complete(thai,null);})
+                    .addOnSuccessListener(thai->{if(!closed) result.complete(thai,null);})
                     .addOnFailureListener(e->{if(!closed) cb.complete(null,e);});
             }).addOnFailureListener(e->{if(!closed) cb.complete(null,e);});
         } else if(direct!=null) {
-            direct.translate(text).addOnSuccessListener(thai->{if(!closed) cb.complete(thai,null);})
+            direct.translate(text).addOnSuccessListener(thai->{if(!closed) result.complete(thai,null);})
                 .addOnFailureListener(e->{if(!closed) cb.complete(null,e);});
         } else cb.complete(null,new IllegalStateException("Translation engine not ready"));
     }
     @Override public void close() {
-        closed=true;
+        closed=true;cache.clear();
         if(direct!=null){direct.close();direct=null;}
         if(chineseEnglish!=null){chineseEnglish.close();chineseEnglish=null;}
         if(englishThai!=null){englishThai.close();englishThai=null;}
