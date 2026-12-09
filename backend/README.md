@@ -1,7 +1,9 @@
 # HanSub context translation backend
 
-This optional server uses Gemini API to translate a final Mandarin speech segment,
+This optional server uses a selected Gemini, OpenAI or Anthropic API to translate a final Mandarin speech segment,
 with up to six previous finalized Chinese lines and user-defined character names.
+Optional GPT and Claude modes require OPENAI_API_KEY + HANSUB_OPENAI_MODEL or ANTHROPIC_API_KEY + HANSUB_ANTHROPIC_MODEL respectively. The backend sends text only to the selected provider. See [Phase 4 notes](../docs/PHASE_4_TRANSLATION.md) for configuration and limits.
+
 Partial segments are handled by ML Kit locally for lower latency.
 
 Available modes:
