@@ -27,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import th.hansub.live.R;
 
-/** Capture-only foreground session. Frames stay in RAM; no OCR or network in Phase 2. */
+/** Screen capture and local OCR. Frames and recognized text remain in RAM. */
 public final class CaptureService extends Service {
     public static final String START="th.hansub.live.capture.START",STOP="th.hansub.live.capture.STOP";
     public static final String CONSENT="consent",RESULT="result";
@@ -48,6 +48,9 @@ public final class CaptureService extends Service {
     private long lastSample,frames,changes,interval=250;
     private String profile;
     private volatile boolean closing;
+    private th.hansub.live.ocr.ScreenOcr ocr;
+    private int nextRegion;
+    private volatile String latestText="";
 
     private final MediaProjection.Callback callback=new MediaProjection.Callback(){
         @Override public void onStop(){status="ระบบหยุดการแชร์หน้าจอแล้ว";stopSelf();}
@@ -81,6 +84,7 @@ public final class CaptureService extends Service {
             profile=new CaptureProfiles(this).selected();
             density=getResources().getDisplayMetrics().densityDpi;
             int[] size=screenSize();
+            ocr=new th.hansub.live.ocr.ScreenOcr();
             configure(size[0],size[1],true);
             active=true;
             status="กำลังจับภาพ • "+width+"×"+height;
@@ -91,7 +95,7 @@ public final class CaptureService extends Service {
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,CaptureService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,CaptureActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("HanSub • กำลังจับภาพหน้าจอ").setContentText("เฉพาะพื้นที่ที่เลือก • ยังไม่แปล OCR")
+            .setContentTitle("HanSub • กำลังจับภาพหน้าจอ").setContentText("เฉพาะพื้นที่ที่เลือก • OCR ภาษาจีน")
             .setContentIntent(open).setOngoing(true).addAction(R.drawable.ic_notification,"หยุด",stop).build();
     }
     private int[] screenSize(){
@@ -129,7 +133,7 @@ public final class CaptureService extends Service {
                 for(FrameSampler s:samplers)s.clear();samplers.clear();
                 regions=new CaptureProfiles(this).load(profile,sw>sh);
                 for(CaptureRegion ignored:regions)samplers.add(new FrameSampler());
-                lastSample=0;interval=250;
+                lastSample=0;interval=250;nextRegion=0;latestText="";if(ocr!=null)ocr.reset();
                 next.setOnImageAvailableListener(this::onImage,worker);
             }catch(RuntimeException e){
                 if(reader!=next)next.close();
@@ -147,15 +151,17 @@ public final class CaptureService extends Service {
                 lastSample=now;frames++;
                 Image.Plane plane=image.getPlanes()[0];
                 boolean changed=false;
-                for(int i=0;i<regions.size();i++){
+                for(int offset=0,start=nextRegion;offset<regions.size();offset++){
+                    int i=(start+offset)%regions.size();
                     FrameSampler sampler=samplers.get(i);
                     if(sampler.sample(plane.getBuffer(),plane.getRowStride(),plane.getPixelStride(),regions.get(i).pixels(image.getWidth(),image.getHeight()),now)){
                         changes++;changed=true;
-                        // Reserved for Phase 3 synchronous ROI consumer. No copies or storage here.
+                        
                     }
+                    if(ocr!=null && sampler.width()>0 && ocr.offer(i,sampler.pixels(),sampler.width(),sampler.height(),(region,text)->latestText=text)) nextRegion=(i+1)%regions.size();
                 }
                 interval=changed?250:Math.min(900,interval+100);
-                status="จับภาพ "+width+"×"+height+" • ROI "+regions.size()+" • เฟรม "+frames+" • ROI ที่อัปเดต "+changes;
+                status="จับภาพ "+width+"×"+height+" • ROI "+regions.size()+" • เฟรม "+frames+" • ROI ที่อัปเดต "+changes+(latestText.isEmpty()?"":" • OCR: "+latestText);
             }catch(RuntimeException e){
                 status="อ่านภาพไม่สำเร็จ: "+e.getClass().getSimpleName();
                 main.post(this::stopSelf);
@@ -168,6 +174,7 @@ public final class CaptureService extends Service {
     }
     @Override public void onDestroy(){
         closing=true;active=false;
+        if(ocr!=null){ocr.close();ocr=null;}latestText="";
         synchronized(gate){
             if(display!=null){display.release();display=null;}
             if(reader!=null){reader.setOnImageAvailableListener(null,null);reader.close();reader=null;}
