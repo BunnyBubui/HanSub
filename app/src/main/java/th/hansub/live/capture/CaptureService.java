@@ -26,6 +26,12 @@ import android.view.WindowManager;
 import java.util.ArrayList;
 import java.util.List;
 import th.hansub.live.R;
+import th.hansub.live.ModelCatalog;
+import th.hansub.live.DialogueContext;
+import th.hansub.live.RemoteContextTranslator;
+import th.hansub.live.core.SegmentCoordinator;
+import th.hansub.live.security.CredentialStore;
+import th.hansub.live.translation.LocalTranslationEngine;
 
 /** Screen capture and local OCR. Frames and recognized text remain in RAM. */
 public final class CaptureService extends Service {
@@ -50,7 +56,16 @@ public final class CaptureService extends Service {
     private volatile boolean closing;
     private th.hansub.live.ocr.ScreenOcr ocr;
     private int nextRegion;
-    private volatile String latestText="";
+    private volatile String latestText="",latestThai="";
+    private volatile int captureEpoch;
+    private final SegmentCoordinator segments=new SegmentCoordinator();
+    private DialogueContext[] contexts;
+    private LocalTranslationEngine translator;
+    private RemoteContextTranslator remote;
+    private String mode,endpoint,token;
+    private boolean translationReady;
+    private int pendingRegion=-1;
+    private String pendingText;
 
     private final MediaProjection.Callback callback=new MediaProjection.Callback(){
         @Override public void onStop(){status="ระบบหยุดการแชร์หน้าจอแล้ว";stopSelf();}
@@ -85,6 +100,7 @@ public final class CaptureService extends Service {
             density=getResources().getDisplayMetrics().densityDpi;
             int[] size=screenSize();
             ocr=new th.hansub.live.ocr.ScreenOcr();
+            setupTranslation();
             configure(size[0],size[1],true);
             active=true;
             status="กำลังจับภาพ • "+width+"×"+height;
@@ -133,7 +149,9 @@ public final class CaptureService extends Service {
                 for(FrameSampler s:samplers)s.clear();samplers.clear();
                 regions=new CaptureProfiles(this).load(profile,sw>sh);
                 for(CaptureRegion ignored:regions)samplers.add(new FrameSampler());
-                lastSample=0;interval=250;nextRegion=0;latestText="";if(ocr!=null)ocr.reset();
+                lastSample=0;interval=250;nextRegion=0;
+                captureEpoch++;segments.invalidate();pendingRegion=-1;pendingText=null;
+                latestText="";latestThai="";resetContexts();if(ocr!=null)ocr.reset();
                 next.setOnImageAvailableListener(this::onImage,worker);
             }catch(RuntimeException e){
                 if(reader!=next)next.close();
@@ -158,14 +176,56 @@ public final class CaptureService extends Service {
                         changes++;changed=true;
                         
                     }
-                    if(ocr!=null && sampler.width()>0 && ocr.offer(i,sampler.pixels(),sampler.width(),sampler.height(),(region,text)->latestText=text)) nextRegion=(i+1)%regions.size();
+                    int epoch=captureEpoch;
+                    if(ocr!=null && sampler.width()>0 && ocr.offer(i,sampler.pixels(),sampler.width(),sampler.height(),(region,text)->main.post(()->{
+                        if(!closing && epoch==captureEpoch) translateOcr(region,text);
+                    }))) nextRegion=(i+1)%regions.size();
                 }
                 interval=changed?250:Math.min(900,interval+100);
-                status="จับภาพ "+width+"×"+height+" • ROI "+regions.size()+" • เฟรม "+frames+" • ROI ที่อัปเดต "+changes+(latestText.isEmpty()?"":" • OCR: "+latestText);
+                status="จับภาพ "+width+"×"+height+" • ROI "+regions.size()+" • เฟรม "+frames+" • ROI ที่อัปเดต "+changes+(latestText.isEmpty()?"":" • OCR: "+latestText+(latestThai.isEmpty()?"":" • ไทย: "+latestThai));
             }catch(RuntimeException e){
                 status="อ่านภาพไม่สำเร็จ: "+e.getClass().getSimpleName();
                 main.post(this::stopSelf);
             }
+        }
+    }
+    private void resetContexts(){
+        contexts=new DialogueContext[4];
+        String names=getSharedPreferences("hansub",MODE_PRIVATE).getString("character_names","");
+        for(int i=0;i<contexts.length;i++){contexts[i]=new DialogueContext(6);contexts[i].parseNames(names);}
+    }
+    private void setupTranslation(){
+        android.content.SharedPreferences prefs=getSharedPreferences("hansub",MODE_PRIVATE);
+        mode=ModelCatalog.normalizeMode(prefs.getString("translation_mode",ModelCatalog.FAST));
+        endpoint=prefs.getString("proxy_url","");
+        token=CredentialStore.read(this);
+        resetContexts();
+        translator=new LocalTranslationEngine(mode);
+        if(ModelCatalog.isCloud(mode))remote=new RemoteContextTranslator();
+        translator.prepare((v,error)->{
+            if(closing)return;
+            translationReady=error==null;
+            if(!translationReady){latestThai="เตรียมโมเดลแปลไม่สำเร็จ";return;}
+            if(pendingText!=null){String text=pendingText;int region=pendingRegion;pendingText=null;translateOcr(region,text);}
+        });
+    }
+    private void translateOcr(int region,String text){
+        if(closing || text==null || text.trim().isEmpty() || region<0 || region>=4)return;
+        if(text.length()>400)text=text.substring(0,400);
+        latestText=text;
+        latestThai="";
+        if(!translationReady){pendingText=text;pendingRegion=region;return;}
+        final String source=text;
+        final SegmentCoordinator.Ticket ticket=segments.issue(true);
+        DialogueContext context=contexts[region];
+        List<String> history=context.previous();context.record(source);
+        translator.translate(source,(thai,error)->{
+            if(!closing && segments.acceptLocal(ticket) && error==null && thai!=null)latestThai=thai;
+        });
+        if(remote!=null && endpoint.startsWith("https://") && token!=null && !token.trim().isEmpty()){
+            remote.translate(endpoint,token,mode,source,history,context.glossary(),(thai,error)->{
+                if(!closing && thai!=null && segments.acceptCloud(ticket))latestThai=thai;
+            });
         }
     }
     @Override public void onConfigurationChanged(Configuration c){
@@ -173,7 +233,10 @@ public final class CaptureService extends Service {
         if(Build.VERSION.SDK_INT<34 && active && display!=null){int[] size=screenSize();resize(size[0],size[1]);}
     }
     @Override public void onDestroy(){
-        closing=true;active=false;
+        closing=true;active=false;segments.invalidate();captureEpoch++;
+        if(translator!=null){translator.close();translator=null;}
+        if(remote!=null){remote.close();remote=null;}
+        contexts=null;pendingText=null;latestThai="";token=null;
         if(ocr!=null){ocr.close();ocr=null;}latestText="";
         synchronized(gate){
             if(display!=null){display.release();display=null;}
