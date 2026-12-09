@@ -41,7 +41,7 @@ public class ModelManagerActivity extends Activity {
     private final Set<String> installed=new HashSet<>();
     private LinearLayout root;
     private TextView feedback, benchmarkOutput;
-    private Button fastButton, pivotButton, cloudFastButton, cloudQualityButton, defaultSpeechButton, offlineSpeechButton;
+    private Button fastButton, pivotButton, cloudFastButton, cloudQualityButton, gptButton, claudeButton, defaultSpeechButton, offlineSpeechButton;
     private TextView performance;
     private SpeechRecognizer speechDownloader;
 
@@ -96,6 +96,14 @@ public class ModelManagerActivity extends Activity {
         cloudQualityButton.setOnClickListener(v->selectMode(ModelCatalog.CLOUD_QUALITY));
         root.addView(cloudQualityButton);
         gap(8);
+        gptButton=button("Cloud GPT • OpenAI (ตั้งค่าที่ backend)",CARD,Color.WHITE);
+        gptButton.setOnClickListener(v->selectMode(ModelCatalog.CLOUD_GPT));
+        root.addView(gptButton);
+        gap(8);
+        claudeButton=button("Cloud Claude • Anthropic (ตั้งค่าที่ backend)",CARD,Color.WHITE);
+        claudeButton.setOnClickListener(v->selectMode(ModelCatalog.CLOUD_CLAUDE));
+        root.addView(claudeButton);
+        gap(8);
         label("Fast เรียกแปลหนึ่งขั้นตอนจึงเหมาะกับซับสดมากกว่า\n"
                 +"Pivot แปลสองขั้นตอน อาจช้ากว่าและไม่ได้รับประกันว่าแม่นยำขึ้น",12,MUTED,false);
         gap(12);
@@ -135,7 +143,7 @@ public class ModelManagerActivity extends Activity {
         endpoint.setText(getSharedPreferences("hansub",MODE_PRIVATE).getString("proxy_url",""));
         root.addView(endpoint);
         gap(8);
-        EditText token=field("Client token (ไม่ใช่ Gemini API key)",true);
+        EditText token=field("Client token (ไม่ใช่ Provider API key)",true);
         token.setText(CredentialStore.read(this));
         root.addView(token);
         gap(9);
@@ -168,9 +176,9 @@ public class ModelManagerActivity extends Activity {
         });
         root.addView(save);
         gap(7);
-        label("โหมด Cloud ต้อง deploy backend และมี Gemini API key ฝั่งเซิร์ฟเวอร์ก่อน "
+        label("โหมด Cloud ต้อง deploy backend และมี API key ของผู้ให้บริการฝั่งเซิร์ฟเวอร์ก่อน "
             +"ข้อความจีนและบริบทจะถูกส่งไปยัง URL ที่ตั้งค่า โปรดใช้เซิร์ฟเวอร์ที่เชื่อถือได้ "
-            +"และห้ามใส่ Gemini API key ในแอป",12,MUTED,false);
+            +"และห้ามใส่ Provider API key ในแอป",12,MUTED,false);
         gap(18);
 
         label("โมเดลรู้จำเสียงจีน",18,Color.WHITE,true);
@@ -271,7 +279,9 @@ public class ModelManagerActivity extends Activity {
                 "Fast (ML Kit) • "+TranslationStats.summary(this,ModelCatalog.FAST)+"\n"
                 +"Pivot • "+TranslationStats.summary(this,ModelCatalog.PIVOT)+"\n"
                 +"Cloud Lite • "+TranslationStats.summary(this,ModelCatalog.CLOUD_FAST)+"\n"
-                +"Cloud Quality • "+TranslationStats.summary(this,ModelCatalog.CLOUD_QUALITY));
+                +"Cloud Quality • "+TranslationStats.summary(this,ModelCatalog.CLOUD_QUALITY)+"\n"
+                +"GPT • "+TranslationStats.summary(this,ModelCatalog.CLOUD_GPT)+"\n"
+                +"Claude • "+TranslationStats.summary(this,ModelCatalog.CLOUD_CLAUDE));
     }
 
     private void selectMode(String mode) {
@@ -298,6 +308,8 @@ public class ModelManagerActivity extends Activity {
         selected(pivotButton,ModelCatalog.PIVOT.equals(mode));
         selected(cloudFastButton,ModelCatalog.CLOUD_FAST.equals(mode));
         selected(cloudQualityButton,ModelCatalog.CLOUD_QUALITY.equals(mode));
+        selected(gptButton,ModelCatalog.CLOUD_GPT.equals(mode));
+        selected(claudeButton,ModelCatalog.CLOUD_CLAUDE.equals(mode));
         selected(defaultSpeechButton,!ModelCatalog.isOfflineSpeech(speech));
         selected(offlineSpeechButton,ModelCatalog.isOfflineSpeech(speech));
     }
