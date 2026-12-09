@@ -6,18 +6,20 @@ public final class ModelCatalog {
     public static final String PIVOT = "pivot";
     public static final String CLOUD_FAST = "cloud_fast";
     public static final String CLOUD_QUALITY = "cloud_quality";
+    public static final String CLOUD_GPT = "cloud_gpt";
+    public static final String CLOUD_CLAUDE = "cloud_claude";
     public static final String SPEECH_DEFAULT = "default";
     public static final String SPEECH_OFFLINE = "offline";
 
     private ModelCatalog() {}
 
     public static String normalizeMode(String value) {
-        if (PIVOT.equals(value) || CLOUD_FAST.equals(value) || CLOUD_QUALITY.equals(value)) return value;
+        if (PIVOT.equals(value) || isCloud(value)) return value;
         return FAST;
     }
 
     public static boolean isCloud(String mode) {
-        return CLOUD_FAST.equals(mode) || CLOUD_QUALITY.equals(mode);
+        return CLOUD_FAST.equals(mode) || CLOUD_QUALITY.equals(mode) || CLOUD_GPT.equals(mode) || CLOUD_CLAUDE.equals(mode);
     }
 
     public static String[] requiredPacks(String mode) {
