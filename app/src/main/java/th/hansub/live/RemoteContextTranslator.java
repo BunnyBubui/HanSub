@@ -1,6 +1,7 @@
 package th.hansub.live;
 
 import android.os.Handler;
+import th.hansub.live.translation.TranslationCache;
 import android.os.Looper;
 
 import org.json.JSONArray;
@@ -32,6 +33,7 @@ public final class RemoteContextTranslator {
     private final ThreadPoolExecutor pool=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(1),new ThreadPoolExecutor.DiscardOldestPolicy());
     private volatile boolean closed;
+    private final TranslationCache<String> cache=new TranslationCache<>(96);
     private final Handler main=new Handler(Looper.getMainLooper());
 
     public void translate(String endpoint,String clientToken,String mode,String chinese,
@@ -49,6 +51,15 @@ public final class RemoteContextTranslator {
                 URL url=new URL(endpoint);
                 if (!"https".equalsIgnoreCase(url.getProtocol()) || url.getUserInfo()!=null)
                     throw new IllegalArgumentException("Invalid HTTPS endpoint");
+                // Build request and check the contextual cache before opening a socket.
+                JSONObject body=new JSONObject();
+                body.put("text",chinese);
+                body.put("mode",mode);
+                body.put("context",new JSONArray(history));
+                body.put("glossary",new JSONObject(new java.util.TreeMap<>(names)));
+                String key=endpoint+"\n"+body.toString();
+                String cached=cache.get(key);
+                if(cached!=null){main.post(()->{if(!closed) callback.completed(cached,null);});return;}
                 connection=(HttpsURLConnection)url.openConnection();
                 connection.setRequestMethod("POST");
                 connection.setInstanceFollowRedirects(false);
@@ -59,16 +70,6 @@ public final class RemoteContextTranslator {
                 connection.setRequestProperty("Accept","application/json");
                 connection.setRequestProperty("Authorization","Bearer "+clientToken.trim());
 
-                JSONObject body=new JSONObject();
-                body.put("text",chinese);
-                body.put("mode",mode);
-                JSONArray previous=new JSONArray();
-                for (String line:history) previous.put(line);
-                body.put("context",previous);
-                JSONObject glossary=new JSONObject();
-                for (Map.Entry<String,String> entry:names.entrySet())
-                    glossary.put(entry.getKey(),entry.getValue());
-                body.put("glossary",glossary);
                 byte[] payload=body.toString().getBytes(StandardCharsets.UTF_8);
                 connection.setFixedLengthStreamingMode(payload.length);
                 try(OutputStream output=connection.getOutputStream()) {output.write(payload);}
@@ -84,7 +85,8 @@ public final class RemoteContextTranslator {
                     }
                 }
                 String thai=new JSONObject(json.toString()).optString("thai","").trim();
-                if (thai.isEmpty()) throw new IllegalStateException("Empty translation");
+                if (!TranslationCache.validThai(thai)) throw new IllegalStateException("Invalid Thai output");
+                if(!closed) cache.put(key,thai);
                 main.post(()->{if(!closed) callback.completed(thai,null);});
             } catch(Exception failure) {
                 // Do not expose backend keys or transcript in UI/logs.
@@ -96,5 +98,5 @@ public final class RemoteContextTranslator {
         });} catch(RejectedExecutionException e) {if(!closed) main.post(()->callback.completed(null,"Cloud queue unavailable"));}
     }
 
-    public void close() {closed=true;pool.shutdownNow();}
+    public void close() {closed=true;pool.shutdownNow();cache.clear();}
 }
