@@ -66,7 +66,7 @@ public final class ImageTranslateActivity extends Activity {
     private int generation;
 
     private Notice notice;
-    private ImageView preview;
+    private CropView preview;
     private TextView status;
     private LinearLayout results;
     private Bitmap image;
@@ -100,15 +100,22 @@ public final class ImageTranslateActivity extends Activity {
         Glass.Btn retry = Glass.button(this, "อ่านใหม่", Glass.FILL_STRONG, Glass.TEXT);
         retry.setOnClickListener(v -> recognize());
         add(column, pair(rotate, retry), 8);
+        Glass.Btn whole = Glass.button(this, "อ่านทั้งภาพ (ล้างกรอบ)", Glass.FILL_STRONG, Glass.TEXT);
+        whole.setOnClickListener(v -> {
+            preview.clearSelection();
+            recognize();
+        });
+        add(column, whole, 8);
 
-        preview = new ImageView(this);
+        preview = new CropView();
         preview.setAdjustViewBounds(true);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         preview.setBackground(Glass.panel(this, 16, Glass.FILL));
         preview.setPadding(dp(6), dp(6), dp(6), dp(6));
         preview.setMaxHeight(dp(360));
-        preview.setContentDescription("ภาพที่จะแปล");
+        preview.setContentDescription("ภาพที่จะแปล ลากนิ้วเพื่อเลือกเฉพาะบางส่วน");
         add(column, preview, 14);
+        add(column, Glass.text(this, "ลากนิ้วบนภาพเพื่ออ่านเฉพาะบางส่วน", 12, Glass.TEXT3, false), 6);
 
         status = Glass.text(this, "", 14, Glass.TEXT2, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -341,6 +348,7 @@ public final class ImageTranslateActivity extends Activity {
     private void setImage(Bitmap next) {
         Bitmap old = image;
         image = next;
+        preview.clearSelection();
         preview.setImageBitmap(next);
         Object marked = preview.getTag();
         preview.setTag(null);
@@ -372,15 +380,22 @@ public final class ImageTranslateActivity extends Activity {
         status.setText(blankImage(image)
                 ? "ภาพนี้เป็นสีดำเกือบทั้งหมด แอปต้นทางอาจป้องกันการจับภาพ"
                 : "กำลังอ่านข้อความในภาพ…");
-        final Bitmap source = image;
+        final Bitmap whole = image;
+        final Rect crop = preview.selection(whole.getWidth(), whole.getHeight());
+        final Bitmap source;
+        try {
+            source = crop == null ? whole : Bitmap.createBitmap(whole, crop.left, crop.top, crop.width(), crop.height());
+        } catch (RuntimeException | OutOfMemoryError e) {
+            status.setText("ตัดภาพไม่สำเร็จ ลองเลือกกรอบใหม่");
+            return;
+        }
+        if (crop != null) status.setText("กำลังอ่านเฉพาะในกรอบ…");
         recognizer.process(InputImage.fromBitmap(source, 0))
-                .addOnSuccessListener(text -> {
-                    if (closed || ticket != generation) return;
-                    showBlocks(text, source, ticket);
-                })
-                .addOnFailureListener(e -> {
-                    if (closed || ticket != generation) return;
-                    status.setText("อ่านข้อความไม่สำเร็จ ลองหมุนภาพหรือเลือกภาพที่ชัดขึ้น");
+                .addOnCompleteListener(task -> {
+                    if (source != whole) source.recycle();
+                    if (closed || ticket != generation || whole != image) return;
+                    if (task.isSuccessful()) showBlocks(task.getResult(), whole, crop, ticket);
+                    else status.setText("อ่านข้อความไม่สำเร็จ ลองหมุนภาพหรือเลือกภาพที่ชัดขึ้น");
                 });
     }
 
@@ -398,16 +413,18 @@ public final class ImageTranslateActivity extends Activity {
         return dark >= total * 0.98;
     }
 
-    private void showBlocks(Text text, Bitmap source, int ticket) {
+    private void showBlocks(Text text, Bitmap source, Rect crop, int ticket) {
         List<Text.TextBlock> found = new ArrayList<>();
         for (Text.TextBlock block : text.getTextBlocks()) {
             if (block.getText() != null && !block.getText().trim().isEmpty()) found.add(block);
         }
         if (found.isEmpty()) {
-            status.setText("ไม่พบข้อความในภาพ ลองหมุนภาพ หรือใช้ภาพที่ตัวอักษรใหญ่และชัดขึ้น");
+            status.setText(crop != null
+                    ? "ไม่พบข้อความในกรอบ ลองลากกรอบให้กว้างขึ้น"
+                    : "ไม่พบข้อความในภาพ ลองหมุนภาพ หรือใช้ภาพที่ตัวอักษรใหญ่และชัดขึ้น");
             return;
         }
-        markBoxes(source, found);
+        markBoxes(source, found, crop);
         int chinese = 0;
         for (int i = 0; i < found.size(); i++) {
             String original = found.get(i).getText().trim();
@@ -439,7 +456,7 @@ public final class ImageTranslateActivity extends Activity {
     }
 
     /** Draws numbered boxes on a preview copy so each result row can be matched to its place in the picture. */
-    private void markBoxes(Bitmap source, List<Text.TextBlock> found) {
+    private void markBoxes(Bitmap source, List<Text.TextBlock> found, Rect crop) {
         Bitmap marked;
         try {
             marked = source.copy(Bitmap.Config.ARGB_8888, true);
@@ -459,9 +476,19 @@ public final class ImageTranslateActivity extends Activity {
         ink.setColor(Glass.ON_ACCENT);
         ink.setTextSize(stroke * 9);
         ink.setFakeBoldText(true);
+        if (crop != null) {
+            Paint area = new Paint(Paint.ANTI_ALIAS_FLAG);
+            area.setStyle(Paint.Style.STROKE);
+            area.setStrokeWidth(stroke);
+            area.setColor(0xccffffff);
+            area.setPathEffect(new android.graphics.DashPathEffect(new float[]{stroke * 4, stroke * 3}, 0));
+            canvas.drawRect(crop, area);
+        }
         for (int i = 0; i < found.size(); i++) {
-            Rect r = found.get(i).getBoundingBox();
-            if (r == null) continue;
+            Rect found0 = found.get(i).getBoundingBox();
+            if (found0 == null) continue;
+            Rect r = new Rect(found0);
+            if (crop != null) r.offset(crop.left, crop.top);
             canvas.drawRect(r, box);
             String n = String.valueOf(i + 1);
             float w = ink.measureText(n) + stroke * 4;
@@ -559,5 +586,94 @@ public final class ImageTranslateActivity extends Activity {
         if (image != null) image.recycle();
         image = null;
         super.onDestroy();
+    }
+
+    /**
+     * The preview. Dragging a finger draws a selection; when the finger lifts, only that part is read.
+     * The selection is kept in picture pixels, so it stays right when the numbered preview replaces the picture.
+     */
+    private final class CropView extends ImageView {
+        private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shade = new Paint();
+        private final Matrix inverse = new Matrix();
+        private RectF picked;          // picture pixels
+        private float downX, downY;
+
+        CropView() {
+            super(ImageTranslateActivity.this);
+            line.setStyle(Paint.Style.STROKE);
+            line.setStrokeWidth(dp(2));
+            line.setColor(Glass.ACCENT);
+            shade.setColor(0x99000000);
+        }
+
+        void clearSelection() {
+            picked = null;
+            invalidate();
+        }
+
+        /** Selection clamped to a {@code w}×{@code h} picture, or null for the whole picture. */
+        Rect selection(int w, int h) {
+            if (picked == null) return null;
+            Rect r = new Rect(Math.max(0, Math.round(picked.left)), Math.max(0, Math.round(picked.top)),
+                    Math.min(w, Math.round(picked.right)), Math.min(h, Math.round(picked.bottom)));
+            return r.width() >= 16 && r.height() >= 16 ? r : null;
+        }
+
+        private float[] toPicture(float x, float y) {
+            float[] p = {x - getPaddingLeft(), y - getPaddingTop()};
+            getImageMatrix().invert(inverse);
+            inverse.mapPoints(p);
+            return p;
+        }
+
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (getDrawable() == null || image == null) return false;
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    downX = e.getX();
+                    downY = e.getY();
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                case android.view.MotionEvent.ACTION_UP: {
+                    float[] a = toPicture(downX, downY), b = toPicture(e.getX(), e.getY());
+                    RectF next = new RectF(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]));
+                    boolean big = Math.abs(e.getX() - downX) > dp(12) && Math.abs(e.getY() - downY) > dp(12);
+                    if (big) picked = next;
+                    invalidate();
+                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                        getParent().requestDisallowInterceptTouchEvent(false);
+                        if (big) recognize();
+                        performClick();
+                    }
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
+            return true;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (picked == null || getDrawable() == null) return;
+            RectF shown = new RectF(picked);
+            getImageMatrix().mapRect(shown);
+            shown.offset(getPaddingLeft(), getPaddingTop());
+            int w = getWidth(), h = getHeight();
+            canvas.drawRect(0, 0, w, shown.top, shade);
+            canvas.drawRect(0, shown.bottom, w, h, shade);
+            canvas.drawRect(0, shown.top, shown.left, shown.bottom, shade);
+            canvas.drawRect(shown.right, shown.top, w, shown.bottom, shade);
+            canvas.drawRect(shown, line);
+        }
     }
 }

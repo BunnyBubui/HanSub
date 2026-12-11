@@ -20,6 +20,11 @@ public final class CaptureActivity extends Activity {
     private static final int REQUEST=205;
     /** A cleaned YouTube link from ShareLinkActivity: opened in YouTube once capture has started. */
     public static final String EXTRA_OPEN_URL="open_url";
+    /** Cache path of one real screen frame from SnapshotService, drawn under the caption-area boxes. */
+    public static final String EXTRA_BACKGROUND="background_path";
+    public static final String EXTRA_BACKGROUND_NOTE="background_note";
+    private static final int REQUEST_FRAME=206;
+    private android.graphics.Bitmap background;
     private String openUrl;
     private final Handler main=new Handler(Looper.getMainLooper());
     private CaptureProfiles profiles;
@@ -46,7 +51,8 @@ public final class CaptureActivity extends Activity {
         button(root,"โหลดโปรไฟล์ / แนวที่เลือก",v->load());
         locked=new CheckBox(this);locked.setText("ล็อกการลากกรอบ");root.addView(locked);
         regionLabel=new TextView(this);root.addView(regionLabel);
-        editor=new RoiView();root.addView(editor,new LinearLayout.LayoutParams(-1,400));
+        button(root,"จับภาพหน้าจอจริงเพื่อวางกรอบ",v->askFrame());
+        editor=new RoiView();root.addView(editor,new LinearLayout.LayoutParams(-1,Math.round(420*getResources().getDisplayMetrics().density)));
         LinearLayout row=new LinearLayout(this);root.addView(row);
         button(row,"พื้นที่ถัดไป",v->{selected=(selected+1)%regions.size();update();});
         button(row,"เพิ่ม",v->{if(regions.size()<4){regions.add(new CaptureRegion(100,100,900,300));selected=regions.size()-1;update();}});
@@ -63,6 +69,48 @@ public final class CaptureActivity extends Activity {
             root.addView(link,1);
         }
         load();
+        useBackground(getIntent());
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        useBackground(intent);
+    }
+    /** Asks for screen sharing once; SnapshotService takes one frame and sends it back here. */
+    private void askFrame(){
+        if(CaptureService.active||SnapshotService.active){Toast.makeText(this,"หยุดรอบเดิมก่อน",Toast.LENGTH_SHORT).show();return;}
+        if(getSharedPreferences("hansub",MODE_PRIVATE).getBoolean("running",false)){Toast.makeText(this,"หยุดโหมดไมโครโฟนก่อน",Toast.LENGTH_SHORT).show();return;}
+        MediaProjectionManager m=getSystemService(MediaProjectionManager.class);
+        if(m==null){status.setText("อุปกรณ์ไม่รองรับ MediaProjection");return;}
+        try{startActivityForResult(m.createScreenCaptureIntent(),REQUEST_FRAME);}catch(RuntimeException e){status.setText("เปิดหน้าขอสิทธิ์ไม่ได้");}
+    }
+    private void useBackground(Intent intent){
+        if(intent==null)return;
+        String note=intent.getStringExtra(EXTRA_BACKGROUND_NOTE);
+        if(note!=null){status.setText(note);intent.removeExtra(EXTRA_BACKGROUND_NOTE);}
+        String path=intent.getStringExtra(EXTRA_BACKGROUND);
+        if(path==null)return;
+        intent.removeExtra(EXTRA_BACKGROUND);
+        java.io.File file=new java.io.File(path);
+        if(!file.getAbsolutePath().startsWith(getCacheDir().getAbsolutePath()))return;
+        android.graphics.Bitmap next=null;
+        try{
+            android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();
+            o.inSampleSize=2;
+            next=android.graphics.BitmapFactory.decodeFile(path,o);
+        }catch(OutOfMemoryError ignored){}
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        if(next==null){status.setText("เปิดภาพหน้าจอไม่ได้");return;}
+        if(background!=null)background.recycle();
+        background=next;
+        boolean wide=next.getWidth()>next.getHeight();
+        if(landscape.isChecked()!=wide){landscape.setChecked(wide);}
+        load();
+        status.setText("วางกรอบบนภาพจริงแล้วกด \"บันทึก\" • ภาพนี้อยู่ในหน่วยความจำเท่านั้น ไม่ถูกบันทึก");
+    }
+    @Override protected void onDestroy(){
+        if(background!=null){background.recycle();background=null;}
+        super.onDestroy();
     }
     private void button(LinearLayout parent,String label,View.OnClickListener click){
         Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(click);parent.addView(b);
@@ -85,6 +133,19 @@ public final class CaptureActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==REQUEST_FRAME){
+            if(result!=RESULT_OK||data==null){status.setText("ไม่ได้รับสิทธิ์จับภาพ");return;}
+            Intent f=new Intent(this,SnapshotService.class).setAction(SnapshotService.START)
+                .putExtra(SnapshotService.CONSENT,data).putExtra(SnapshotService.RESULT,result)
+                .putExtra(SnapshotService.TARGET,SnapshotService.TARGET_ROI);
+            try{
+                startForegroundService(f);
+                Toast.makeText(this,android.provider.Settings.canDrawOverlays(this)
+                    ?"เปิดวิดีโอที่มีซับ แล้วกดปุ่ม \"จับภาพ\" ที่ลอยอยู่":"จะจับภาพใน 5 วินาที เปิดวิดีโอที่มีซับได้เลย",Toast.LENGTH_LONG).show();
+                main.postDelayed(()->moveTaskToBack(true),900);
+            }catch(RuntimeException e){status.setText("เริ่มจับภาพไม่ได้: "+e.getClass().getSimpleName());}
+            return;
+        }
         if(request!=REQUEST)return;
         if(result!=RESULT_OK||data==null){status.setText("ไม่ได้รับสิทธิ์จับภาพ");return;}
         Intent i=new Intent(this,CaptureService.class).setAction(CaptureService.START)
@@ -106,16 +167,21 @@ public final class CaptureActivity extends Activity {
         private float ox,oy,w,h;
         RoiView(){super(CaptureActivity.this);}
         private void bounds(){
-            float aspect=loadedLandscape?16f/9f:9f/16f;
+            float aspect=background!=null && (background.getWidth()>background.getHeight())==loadedLandscape
+                ?background.getWidth()/(float)background.getHeight()
+                :(loadedLandscape?16f/9f:9f/16f);
             w=Math.min(getWidth()-12,(getHeight()-12)*aspect);h=w/aspect;
             ox=(getWidth()-w)/2;oy=(getHeight()-h)/2;
         }
         @Override protected void onDraw(Canvas c){
             bounds();if(w<=0||h<=0)return;
             paint.setStyle(Paint.Style.FILL);paint.setColor(0xff20252d);c.drawRect(ox,oy,ox+w,oy+h,paint);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(3);
+            if(background!=null && (background.getWidth()>background.getHeight())==loadedLandscape){
+                c.drawBitmap(background,null,new android.graphics.RectF(ox,oy,ox+w,oy+h),paint);
+            }
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(3*getResources().getDisplayMetrics().density);
             for(int i=0;i<regions.size();i++){
-                CaptureRegion r=regions.get(i);paint.setColor(i==selected?0xfff4bd7e:0xff8d99aa);
+                CaptureRegion r=regions.get(i);paint.setColor(i==selected?0xffff9f45:0xffd7dde5);
                 c.drawRect(ox+r.left*w/1000,oy+r.top*h/1000,ox+r.right*w/1000,oy+r.bottom*h/1000,paint);
             }
             paint.setStyle(Paint.Style.FILL);

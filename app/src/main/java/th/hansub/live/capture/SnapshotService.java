@@ -48,6 +48,9 @@ public final class SnapshotService extends Service {
     public static final String STOP = "th.hansub.live.snapshot.STOP";
     public static final String CONSENT = "consent";
     public static final String RESULT = "result";
+    /** Optional: {@link #TARGET_ROI} sends the frame to the caption-area editor instead of the image page. */
+    public static final String TARGET = "target";
+    public static final String TARGET_ROI = "roi";
     public static volatile boolean active;
     private static final String CHANNEL = "hansub_snapshot";
     private static final int ID = 47;
@@ -67,7 +70,7 @@ public final class SnapshotService extends Service {
     private FrameLayout bubble;
     private TextView button;
     private int width, height;
-    private boolean taking, finished;
+    private boolean taking, finished, forRoi;
 
     private final MediaProjection.Callback callback = new MediaProjection.Callback() {
         @Override public void onStop() { main.post(() -> finish(null, null)); }
@@ -81,6 +84,7 @@ public final class SnapshotService extends Service {
         Intent consent = Build.VERSION.SDK_INT >= 33 ? intent.getParcelableExtra(CONSENT, Intent.class) : intent.getParcelableExtra(CONSENT);
         if (consent == null || intent.getIntExtra(RESULT, 0) != android.app.Activity.RESULT_OK) { stopSelf(); return START_NOT_STICKY; }
         active = true;
+        forRoi = TARGET_ROI.equals(intent.getStringExtra(TARGET));
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(new NotificationChannel(CHANNEL, "HanSub จับภาพครั้งเดียว", NotificationManager.IMPORTANCE_LOW));
@@ -128,7 +132,7 @@ public final class SnapshotService extends Service {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("HanSub พร้อมจับภาพหนึ่งภาพ")
+                .setContentTitle(forRoi ? "HanSub พร้อมจับภาพเพื่อเลือกพื้นที่ซับ" : "HanSub พร้อมจับภาพหนึ่งภาพ")
                 .setContentText(Settings.canDrawOverlays(this)
                         ? "เปิดหน้าที่ต้องการ แล้วกดปุ่ม \"จับภาพ\" ที่ลอยอยู่"
                         : "จะจับภาพใน 5 วินาที เปิดหน้าที่ต้องการแปลได้เลย")
@@ -268,10 +272,10 @@ public final class SnapshotService extends Service {
         boolean hadBubble = bubble != null;
         releaseCapture();
         if (path != null || error != null) {
-            Intent open = new Intent(this, ImageTranslateActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            if (path != null) open.putExtra(ImageTranslateActivity.EXTRA_SNAPSHOT, path);
-            if (error != null) open.putExtra(ImageTranslateActivity.EXTRA_SNAPSHOT_NOTE, error);
+            Intent open = new Intent(this, forRoi ? CaptureActivity.class : ImageTranslateActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            if (path != null) open.putExtra(forRoi ? CaptureActivity.EXTRA_BACKGROUND : ImageTranslateActivity.EXTRA_SNAPSHOT, path);
+            if (error != null) open.putExtra(forRoi ? CaptureActivity.EXTRA_BACKGROUND_NOTE : ImageTranslateActivity.EXTRA_SNAPSHOT_NOTE, error);
             try { startActivity(open); } catch (RuntimeException ignored) { }
             // Without an overlay window Android may block the page from opening; leave a tap-to-open notice.
             if (!hadBubble) notifyResult(open);
