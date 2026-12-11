@@ -2,6 +2,8 @@ plugins { id 'com.android.application' }
 android {
     namespace 'th.hansub.live'
     compileSdk 35
+    // Pinned so a build does not depend on which NDK the machine happens to have.
+    ndkVersion '27.2.12479018'
     defaultConfig {
         applicationId 'th.hansub.live'
         minSdk 26
@@ -10,6 +12,15 @@ android {
         // so each APK installs over the previous preview. Local builds get 1000 and never replace a CI build.
         versionCode 1000 + (System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger()
         versionName '0.8.0-r1'
+        // The speech engine ships native code; phones from the last ten years are all ARM.
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+        // The local translator (llama.cpp) is built for 64-bit ARM only.
+        externalNativeBuild { cmake { abiFilters 'arm64-v8a' } }
+    }
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
+    packaging {
+        // llama.cpp loads its CPU code variants from the app's native library folder, so the files must be unpacked there.
+        jniLibs { useLegacyPackaging = true }
     }
     signingConfigs {
         // Preview-only shared key (same certificate as preview-ui, SHA-256 a38e19c9…).
@@ -39,5 +50,10 @@ android {
 dependencies {
     implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
     implementation 'com.google.mlkit:translate:17.0.3'
+    // sherpa-onnx: on-device speech recognition (SenseVoice) and voice activity detection (Silero VAD).
+    // CI downloads the AAR from the project's GitHub release into app/libs (see android-build.yml).
+    implementation files('libs/sherpa-onnx-2.0.2.aar')
+    // The AAR is written in Kotlin and comes without a POM, so its runtime is added by hand.
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
     testImplementation 'junit:junit:4.13.2'
 }

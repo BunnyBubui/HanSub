@@ -20,7 +20,10 @@ public final class SubtitleOverlay implements PipelineContracts.SubtitleOutput {
     private LinearLayout overlay;
     private TextView zhView,thView;
     private WindowManager.LayoutParams params;
+    private boolean top;
     public SubtitleOverlay(Context context) {this.context=context;}
+    /** Opens near the top of the screen, away from the bottom captions that screen OCR reads. */
+    public boolean openAtTop() {top=true; return open();}
     public boolean open() {
         try {
             windows=(WindowManager)context.getSystemService(Context.WINDOW_SERVICE);
@@ -56,8 +59,8 @@ public final class SubtitleOverlay implements PipelineContracts.SubtitleOutput {
                         |WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         |WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT);
-            params.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;
-            params.y=dp(85);
+            params.gravity=(top?Gravity.TOP:Gravity.BOTTOM)|Gravity.CENTER_HORIZONTAL;
+            params.y=dp(top?56:85);
             overlay.setOnTouchListener(new android.view.View.OnTouchListener(){
                 float previousY;
                 @Override public boolean onTouch(android.view.View view,MotionEvent event) {
@@ -68,7 +71,7 @@ public final class SubtitleOverlay implements PipelineContracts.SubtitleOutput {
                         int delta=Math.round(event.getRawY()-previousY);
                         previousY=event.getRawY();
                         params.y=Math.max(dp(12),Math.min(
-                            context.getResources().getDisplayMetrics().heightPixels-dp(120),params.y-delta));
+                            context.getResources().getDisplayMetrics().heightPixels-dp(120),top?params.y+delta:params.y-delta));
                         if (windows!=null) windows.updateViewLayout(overlay,params);
                         return true;
                     }
@@ -92,7 +95,9 @@ public final class SubtitleOverlay implements PipelineContracts.SubtitleOutput {
 
     @Override public void show(String chinese,String thai) {
         if(overlay!=null && zhView!=null && thView!=null) {
-            zhView.setText(chinese); thView.setText(thai);
+            zhView.setText(chinese);
+            zhView.setVisibility(chinese==null || chinese.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
+            thView.setText(thai);
         }
     }
     @Override public void close() {

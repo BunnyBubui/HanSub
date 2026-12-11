@@ -32,6 +32,7 @@ import th.hansub.live.RemoteContextTranslator;
 import th.hansub.live.core.SegmentCoordinator;
 import th.hansub.live.security.CredentialStore;
 import th.hansub.live.translation.LocalTranslationEngine;
+import th.hansub.live.overlay.SubtitleOverlay;
 
 /** Screen capture and local OCR. Frames and recognized text remain in RAM. */
 public final class CaptureService extends Service {
@@ -55,6 +56,8 @@ public final class CaptureService extends Service {
     private String profile;
     private volatile boolean closing;
     private th.hansub.live.ocr.ScreenOcr ocr;
+    /** Floating Thai subtitle for screen OCR. Null when overlay permission is missing. */
+    private SubtitleOverlay subtitles;
     private int nextRegion;
     private volatile String latestText="",latestThai="";
     private volatile int captureEpoch;
@@ -100,6 +103,7 @@ public final class CaptureService extends Service {
             density=getResources().getDisplayMetrics().densityDpi;
             int[] size=screenSize();
             ocr=new th.hansub.live.ocr.ScreenOcr();
+            openSubtitles();
             setupTranslation();
             configure(size[0],size[1],true);
             active=true;
@@ -209,6 +213,16 @@ public final class CaptureService extends Service {
             if(pendingText!=null){String text=pendingText;int region=pendingRegion;pendingText=null;translateOcr(region,text);}
         });
     }
+    private void openSubtitles(){
+        if(!android.provider.Settings.canDrawOverlays(this))return;
+        subtitles=new SubtitleOverlay(this);
+        if(!subtitles.openAtTop()){subtitles=null;return;}
+        subtitles.show("","กำลังรอซับจีนในพื้นที่ที่เลือก…");
+    }
+    /** Thai only: showing the Chinese line on screen could be read back by OCR and loop. */
+    private void showThai(String thai){
+        main.post(()->{if(!closing && subtitles!=null)subtitles.show("",thai);});
+    }
     private void translateOcr(int region,String text){
         if(closing || text==null || text.trim().isEmpty() || region<0 || region>=4)return;
         if(text.length()>400)text=text.substring(0,400);
@@ -220,20 +234,22 @@ public final class CaptureService extends Service {
         DialogueContext context=contexts[region];
         List<String> history=context.previous();context.record(source);
         translator.translate(source,(thai,error)->{
-            if(!closing && segments.acceptLocal(ticket) && error==null && thai!=null)latestThai=thai;
+            if(!closing && segments.acceptLocal(ticket) && error==null && thai!=null){latestThai=thai;showThai(thai);}
         });
         if(remote!=null && endpoint.startsWith("https://") && token!=null && !token.trim().isEmpty()){
             remote.translate(endpoint,token,mode,source,history,context.glossary(),(thai,error)->{
-                if(!closing && thai!=null && segments.acceptCloud(ticket))latestThai=thai;
+                if(!closing && thai!=null && segments.acceptCloud(ticket)){latestThai=thai;showThai(thai);}
             });
         }
     }
     @Override public void onConfigurationChanged(Configuration c){
         super.onConfigurationChanged(c);
         if(Build.VERSION.SDK_INT<34 && active && display!=null){int[] size=screenSize();resize(size[0],size[1]);}
+        if(subtitles!=null)subtitles.onConfigurationChanged(c);
     }
     @Override public void onDestroy(){
         closing=true;active=false;segments.invalidate();captureEpoch++;
+        if(subtitles!=null){subtitles.close();subtitles=null;}
         if(translator!=null){translator.close();translator=null;}
         if(remote!=null){remote.close();remote=null;}
         contexts=null;pendingText=null;latestThai="";token=null;
