@@ -1,0 +1,33 @@
+name: Record model SHA-256
+# Downloads each optional model once from its official source and prints SHA-256 and size.
+# The values are pinned in the app source by hand after review; the app rejects any download that differs.
+on:
+  push:
+    branches: [integration/r1]
+    paths: ['.github/workflows/model-hashes.yml']
+  workflow_dispatch:
+jobs:
+  hashes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download and hash
+        run: |
+          set -e
+          SV=https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09/resolve/main
+          ZP=https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-ctc-zh-int8-2025-07-03/resolve/main
+          GH=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          while read -r name url; do
+            curl -fsSL --retry 3 -o f.bin "$url"
+            echo "HASH $name $(sha256sum f.bin | cut -d' ' -f1) $(stat -c %s f.bin)"
+            rm -f f.bin
+          done <<LIST
+          sensevoice/tokens.txt $SV/tokens.txt
+          sensevoice/model.int8.onnx $SV/model.int8.onnx
+          silero_vad.onnx $GH/asr-models/silero_vad.onnx
+          campplus $GH/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx
+          zipformer/tokens.txt $ZP/tokens.txt
+          zipformer/model.int8.onnx $ZP/model.int8.onnx
+          hymt2 https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf
+          LIST
