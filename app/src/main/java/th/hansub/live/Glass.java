@@ -2,6 +2,7 @@ package th.hansub.live;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Outline;
@@ -38,10 +39,10 @@ public final class Glass {
     public static final String PREFS = "hansub_ui", THEME_KEY = "theme";
     public static final String SYSTEM = "system", LIGHT_THEME = "light", DARK_THEME = "dark";
 
-    /** Dark ink theme: muted coral accent, warm near-black page. */
-    public static final int[] DARK = {0xffd4917c, 0xff15130f, 0xff211e19, 0xffece5d8};
-    /** Light paper theme: muted brick accent, warm off-white page. */
-    public static final int[] LIGHT_SET = {0xffa3493a, 0xfff3eee4, 0xfffbf8f2, 0xff2b241c};
+    /** Dark: neutral graphite surfaces with a soft coral accent. */
+    public static final int[] DARK = {0xffe8897b, 0xff0e0f12, 0xff1a1c20, 0xfff2f3f5};
+    /** Light: near-white page, white cards, a calm red accent. */
+    public static final int[] LIGHT_SET = {0xffc4503f, 0xfff4f4f6, 0xffffffff, 0xff15161a};
 
     public static boolean LIGHT;
     /** The four base colours: accent, page, panel, text. */
@@ -58,22 +59,22 @@ public final class Glass {
         LIGHT = light;
         int[] p = light ? LIGHT_SET : DARK;
         ACCENT = p[0]; BG = p[1]; PANEL = p[2]; TEXT = p[3];
-        ACCENT_HI = mix(ACCENT, WHITE, light ? 0.12f : 0.18f);
+        ACCENT_HI = mix(ACCENT, WHITE, 0.14f);
         ACCENT_LO = mix(ACCENT, BLACK, 0.10f);
-        ON_ACCENT = light ? 0xfffff8f2 : mix(ACCENT, BLACK, 0.84f);
-        ACCENT_SOFT = alpha(ACCENT, light ? 0x1f : 0x2b);
-        TEXT2 = alpha(TEXT, light ? 0xc8 : 0xb8);
-        TEXT3 = alpha(TEXT, light ? 0xa8 : 0x99);
-        FILL = light ? alpha(PANEL, 0xe6) : alpha(PANEL, 0x8c);
-        FILL_STRONG = light ? mix(BG, BLACK, 0.045f) : alpha(mix(PANEL, BG, 0.4f), 0xe0);
-        FILL_POP = light ? alpha(PANEL, 0xf8) : alpha(mix(PANEL, BG, 0.15f), 0xf0);
-        BG_TOP = light ? mix(BG, WHITE, 0.35f) : mix(BG, PANEL, 0.45f);
-        BG_DEEP = light ? mix(BG, BLACK, 0.03f) : mix(BG, BLACK, 0.45f);
-        TINT_TOP = light ? WHITE : mix(PANEL, WHITE, 0.12f);
-        TINT_BOTTOM = light ? mix(BG, BLACK, 0.06f) : mix(BG, BLACK, 0.5f);
-        GOOD = light ? 0xff3d7a50 : 0xff93c9a2;
-        WARN = light ? 0xffa0572a : 0xffe0b08a;
-        LINE = light ? alpha(TEXT, 0x22) : alpha(WHITE, 0x1c);
+        ON_ACCENT = light ? WHITE : 0xff230d09;
+        ACCENT_SOFT = alpha(ACCENT, light ? 0x1a : 0x24);
+        TEXT2 = alpha(TEXT, light ? 0xb3 : 0xb0);
+        TEXT3 = alpha(TEXT, light ? 0x8f : 0x85);
+        FILL = PANEL;
+        FILL_STRONG = light ? 0xffebebef : 0xff25272c;
+        FILL_POP = light ? WHITE : 0xff202227;
+        BG_TOP = BG;
+        BG_DEEP = BG;
+        TINT_TOP = PANEL;
+        TINT_BOTTOM = PANEL;
+        GOOD = light ? 0xff2f8a5b : 0xff7fd3a1;
+        WARN = light ? 0xffb4602a : 0xfff0b27f;
+        LINE = light ? alpha(BLACK, 0x12) : alpha(WHITE, 0x12);
     }
 
     /** Saved choice: system, light or dark. */
@@ -146,7 +147,9 @@ public final class Glass {
 
     /** Page background: a touch lighter at the top, fading to near black. */
     public static GradientDrawable page() {
-        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{BG_TOP, BG, BG_DEEP});
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(BG);
+        return d;
     }
 
     /** A glass panel: vertical gradient fill and one soft rim, bright at the top. Corners are 20% rounder than asked, like Lumora. */
@@ -166,8 +169,9 @@ public final class Glass {
         t.setText(value);
         t.setTextSize(sp);
         t.setTextColor(color);
-        t.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
-        t.setLineSpacing(dp(c, 3), 1f);
+        t.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", bold && sp >= 20 ? Typeface.BOLD : Typeface.NORMAL));
+        t.setLineSpacing(dp(c, 2), 1f);
+        if (sp >= 20) t.setLetterSpacing(-0.01f);
         return t;
     }
 
@@ -180,7 +184,7 @@ public final class Glass {
         b.setMinWidth(0);
         b.setMinHeight(dp(c, 48));
         b.setPadding(dp(c, 16), 0, dp(c, 16), 0);
-        b.setBackground(panel(c, 14, fill));
+        b.setBackground(panel(c, 100, fill));
         return b;
     }
 
@@ -188,7 +192,7 @@ public final class Glass {
     public static void setButton(Btn b, String label, int fill, int textColor) {
         b.setText(label);
         b.setTextColor(textColor);
-        b.setBackground(panel(b.getContext(), 14, fill));
+        b.setBackground(panel(b.getContext(), 100, fill));
     }
 
     /** A wide glass button with an icon and a label, such as the start/stop button. Restyle it with {@link #setAction}. */
@@ -215,7 +219,7 @@ public final class Glass {
         TextView t = (TextView) b.getChildAt(1);
         t.setText(label);
         t.setTextColor(ink);
-        b.setBackground(panel(b.getContext(), 18, fill));
+        b.setBackground(panel(b.getContext(), 100, fill));
     }
 
     /** Small rounded label. {@code on} gives the accent tint, otherwise a quiet grey one. */
@@ -230,7 +234,7 @@ public final class Glass {
     public static void setChip(TextView t, String label, boolean on) {
         t.setText(label);
         t.setTextColor(on ? ACCENT : TEXT2);
-        t.setBackground(panel(t.getContext(), 10, on ? ACCENT_SOFT : FILL_STRONG));
+        t.setBackground(panel(t.getContext(), 100, on ? ACCENT_SOFT : FILL_STRONG));
     }
 
     /** Receives the system bar and display cutout sizes in pixels. */
@@ -334,44 +338,20 @@ public final class Glass {
             rect.set(getBounds());
             if (rect.width() <= 0 || rect.height() <= 0) return;
             float r = Math.min(radius, Math.min(rect.width(), rect.height()) / 2f);
-            if (fillShader == null || shaderHeight != rect.height() || shaderTop != rect.top) {
-                shaderHeight = rect.height();
-                shaderTop = rect.top;
-                fillShader = new LinearGradient(0f, rect.top, 0f, rect.bottom,
-                        top(fill), bottom(fill), Shader.TileMode.CLAMP);
-                int hi = Math.min(255, Math.round(RIM_ALPHA * 1.6f));
-                int lo = Math.round(RIM_ALPHA * 0.25f);
-                rimShader = new LinearGradient(0f, rect.top, 0f, rect.bottom,
-                        new int[]{rim(hi), rim(lo), rim(lo / 2)},
-                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
-            }
-            paint.setStyle(Paint.Style.FILL);
-            paint.setShader(fillShader);
-            paint.setAlpha(layerAlpha);
-            canvas.drawRoundRect(rect, r, r, paint);
-            if (touchAlpha > 0.01f && touchX >= 0f) {
-                canvas.save();
-                clip.reset();
-                clip.addRoundRect(rect, r, r, Path.Direction.CW);
-                canvas.clipPath(clip);
-                float glow = 110f * density;
-                paint.setShader(new RadialGradient(touchX, touchY, glow,
-                        ((int) ((LIGHT ? 40 : 60) * touchAlpha) << 24) | (LIGHT ? 0xa3493a : 0xe8b8a6), 0x00000000, Shader.TileMode.CLAMP));
-                canvas.drawCircle(touchX, touchY, glow, paint);
-                canvas.restore();
-            }
-            float stroke = density * 0.9f;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(stroke);
-            paint.setShader(rimShader);
-            paint.setAlpha(layerAlpha);
-            rect.inset(stroke / 2f, stroke / 2f);
-            canvas.drawRoundRect(rect, r, r, paint);
             paint.setShader(null);
-        }
-
-        private static int rim(int a) {
-            return LIGHT ? (Math.min(255, a * 2) << 24) | 0x5a4632 : (a << 24) | 0xffffff;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(fill);
+            paint.setAlpha(Color.alpha(fill) * layerAlpha / 255);
+            canvas.drawRoundRect(rect, r, r, paint);
+            // Flat surface with one hairline, so cards stay visible on a page of nearly the same colour.
+            if (Color.alpha(fill) > 0xc0 && fill != ACCENT) {
+                float stroke = density * 0.8f;
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(stroke);
+                paint.setColor(LINE);
+                rect.inset(stroke / 2f, stroke / 2f);
+                canvas.drawRoundRect(rect, r, r, paint);
+            }
         }
 
         @Override public void setAlpha(int alpha) { layerAlpha = alpha; invalidateSelf(); }

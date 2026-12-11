@@ -112,36 +112,19 @@ final class Cine {
         }
     }
 
-    /** The first screen of the app: black, a line of light and the name, then the bars open. {@code reveal} runs as they begin to open. */
+    /** First screen: content simply rises in; no curtain, so the first frame is the real page. */
     static void intro(Activity a, String name, Runnable reveal) {
-        Curtain c = new Curtain(a, name);
-        c.shut();
-        Handler h = new Handler(Looper.getMainLooper());
-        h.postDelayed(() -> {
-            if (!a.isDestroyed()) c.lineAndTitle(180, 220);
-        }, 60);
-        h.postDelayed(() -> {
-            if (a.isDestroyed()) return;
-            reveal.run();
-            c.open(380);
-        }, 640);
+        new Handler(Looper.getMainLooper()).post(() -> { if (!a.isDestroyed()) reveal.run(); });
     }
 
-    /** Leaving a page: the bars shut, then {@code go} starts the next page. The returned curtain stays shut until it is opened. */
+    /** Leaving a page: starts the next one at once with the system transition. Returns no curtain. */
     static Curtain leave(Activity a, String name, Runnable go) {
-        Curtain c = new Curtain(a, name);
-        c.close(190, go);
-        return c;
+        go.run();
+        return null;
     }
 
-    /** The next page's side: it starts behind shut bars, which open while its content rises. {@code reveal} runs as they open. */
+    /** The next page's side: its content rises in straight away. */
     static void enter(Activity a, String name, Runnable reveal) {
-        Curtain c = new Curtain(a, name);
-        c.shut();
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (a.isDestroyed()) return;
-            reveal.run();
-            c.open(320);
-        }, 160);
+        new Handler(Looper.getMainLooper()).post(() -> { if (!a.isDestroyed()) reveal.run(); });
     }
 }

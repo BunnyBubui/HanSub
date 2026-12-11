@@ -696,12 +696,6 @@ public class ModelManagerActivity extends Activity {
         if (performance!=null) showPerformance();
     }
 
-    @Override public void finish() {
-        super.finish();
-        // Home opens its own bars on the way back, so the system slide would only fight with them.
-        overridePendingTransition(0,0);
-    }
-
     @Override protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         notice.cancel();

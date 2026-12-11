@@ -79,7 +79,6 @@ public class MainActivity extends Activity {
 
         host = new FrameLayout(this);
         host.setBackground(Glass.page());
-        host.addView(new Glow(this), new FrameLayout.LayoutParams(-1, -1));
         ScrollView page = new ScrollView(this);
         page.setFillViewport(true);
         page.setVerticalScrollBarEnabled(false);
@@ -182,16 +181,10 @@ public class MainActivity extends Activity {
             for (View v : blocks) v.setAlpha(0f);
             logo.setProgress(0f);
             Cine.intro(this, "HANSUB", () -> {
-                for (int i = 0; i < blocks.size(); i++) Motion.rise(blocks.get(i), 80L + i * 60L, dp(14), 480);
-                // A slow push-in while the bars open, like a camera settling.
-                column.setPivotX(column.getWidth() / 2f);
-                column.setPivotY(0f);
-                column.setScaleX(1.04f);
-                column.setScaleY(1.04f);
-                column.animate().scaleX(1f).scaleY(1f).setDuration(760).setInterpolator(Motion.SOFT).start();
+                for (int i = 0; i < blocks.size(); i++) Motion.rise(blocks.get(i), i * 35L, dp(14), 300);
                 ValueAnimator draw = ValueAnimator.ofFloat(0f, 1f);
-                draw.setDuration(1000);
-                draw.setStartDelay(160);
+                draw.setDuration(560);
+                draw.setStartDelay(60);
                 draw.setInterpolator(new PathInterpolator(0.3f, 0f, 0.3f, 1f));
                 draw.addUpdateListener(an -> logo.setProgress((float) an.getAnimatedValue()));
                 draw.start();
@@ -207,11 +200,11 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         logo = new LogoView(this);
-        row.addView(logo, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        row.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0, -2, 1f);
         nameParams.leftMargin = dp(8);
         LinearLayout names = vertical();
-        names.addView(Glass.text(this, "HanSub", 22, Glass.TEXT, true));
+        names.addView(Glass.text(this, "HanSub", 19, Glass.TEXT, true));
         names.addView(Glass.text(this, "ซับจีน → ไทย บนเครื่องคุณ • v" + versionName(), 12, Glass.TEXT3, false));
         row.addView(names, nameParams);
         FrameLayout theme = new FrameLayout(this);
@@ -238,7 +231,7 @@ public class MainActivity extends Activity {
 
     private View buildHero() {
         LinearLayout hero = vertical();
-        hero.setPadding(dp(20), dp(20), dp(20), dp(20));
+        hero.setPadding(dp(18), dp(18), dp(18), dp(18));
         hero.setBackground(Glass.panel(this, 24, Glass.FILL));
 
         LinearLayout statusRow = new LinearLayout(this);
@@ -249,10 +242,12 @@ public class MainActivity extends Activity {
         statusRow.addView(statusDot, dotParams);
         status = Glass.text(this, "พร้อมเริ่มแปล", 14, Glass.TEXT2, true);
         statusRow.addView(status);
-        addTo(hero, statusRow, 0);
-        addTo(hero, captionStrip(), 14);
-        addTo(hero, Glass.text(this,
-                "แปลภาษาจีนกลางเป็นไทยแบบใกล้เรียลไทม์ ซับลอยอยู่บนแอปที่คุณดู", 14, Glass.TEXT2, false), 12);
+        statusRow.setPadding(dp(12), dp(6), dp(14), dp(6));
+        statusRow.setBackground(Glass.panel(this, 100, Glass.FILL_STRONG));
+        LinearLayout.LayoutParams sr = new LinearLayout.LayoutParams(-2, -2);
+        hero.addView(statusRow, sr);
+        addTo(hero, Glass.text(this, "จีน → ไทย\nแบบสด บนทุกแอป", 28, Glass.TEXT, true), 14);
+        addTo(hero, captionStrip(), 16);
 
         toggle = Glass.action(this, IconView.PLAY, "เริ่มแปลและแสดงซับ", Glass.ACCENT, Glass.ON_ACCENT);
         toggle.setOnClickListener(v -> {
@@ -260,7 +255,7 @@ public class MainActivity extends Activity {
             else startTranslation();
         });
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(58));
-        tp.topMargin = dp(22);
+        tp.topMargin = dp(16);
         hero.addView(toggle, tp);
         return hero;
     }
@@ -270,10 +265,10 @@ public class MainActivity extends Activity {
         LinearLayout strip = vertical();
         strip.setPadding(dp(16), dp(14), dp(16), dp(15));
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xff0c0b09);
-        bg.setCornerRadius(dp(14));
+        bg.setColor(0xff0a0b0d);
+        bg.setCornerRadius(dp(16));
         strip.setBackground(bg);
-        strip.addView(Glass.text(this, "你终于来了", 14, 0xffc9bfae, false));
+        strip.addView(Glass.text(this, "你终于来了", 14, 0xffb5b9c2, false));
         TextView th = Glass.text(this, "ในที่สุดคุณก็มาแล้ว", 21, 0xffffffff, true);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
         tp.topMargin = dp(2);
@@ -285,7 +280,7 @@ public class MainActivity extends Activity {
     /** A tile with an icon at the top left, the name and a note at the bottom. */
     private FrameLayout squareTile(int icon, String name, TextView note, TextView badge, View.OnClickListener click) {
         FrameLayout t = new FrameLayout(this);
-        t.setBackground(Glass.panel(this, 18, Glass.PANEL));
+        t.setBackground(Glass.panel(this, 20, Glass.PANEL));
         t.setClickable(true);
         FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP | Gravity.START);
         ip.setMargins(dp(14), dp(14), 0, 0);
@@ -312,7 +307,7 @@ public class MainActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(dp(14), dp(14), dp(12), dp(14));
-        t.setBackground(Glass.panel(this, 18, Glass.PANEL));
+        t.setBackground(Glass.panel(this, 20, Glass.PANEL));
         t.setClickable(true);
         t.addView(iconChip(icon), new LinearLayout.LayoutParams(dp(38), dp(38)));
         LinearLayout words = vertical();
@@ -337,7 +332,7 @@ public class MainActivity extends Activity {
 
     private View iconChip(int icon) {
         FrameLayout chip = new FrameLayout(this);
-        chip.setBackground(Glass.panel(this, 11, Glass.ACCENT_SOFT));
+        chip.setBackground(Glass.oval(Glass.ACCENT_SOFT));
         IconView v = new IconView(this, icon);
         v.setTint(Glass.ACCENT);
         chip.addView(v, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
@@ -457,8 +452,8 @@ public class MainActivity extends Activity {
         sheet.setLayoutParams(lp);
         sheetLayer.setVisibility(View.VISIBLE);
         scrim.setAlpha(0f);
-        if (Motion.reduced(this)) scrim.setAlpha(0.6f);
-        else scrim.animate().alpha(0.6f).setDuration(260).start();
+        if (Motion.reduced(this)) scrim.setAlpha(0.45f);
+        else scrim.animate().alpha(0.45f).setDuration(220).start();
         sheet.setVisibility(View.INVISIBLE);
         sheet.post(() -> {
             float[] tap = Motion.TapPoint.inside(sheet);
@@ -473,7 +468,7 @@ public class MainActivity extends Activity {
         sheetOpen = false;
         pendingStart = false;
         if (Motion.reduced(this)) scrim.setAlpha(0f);
-        else scrim.animate().alpha(0f).setDuration(240).start();
+        else scrim.animate().alpha(0f).setDuration(180).start();
         Motion.hide(sheet, sheet.getWidth() / 2f, sheet.getHeight(), true, () -> sheetLayer.setVisibility(View.GONE));
     }
 
@@ -722,7 +717,6 @@ public class MainActivity extends Activity {
         Runnable go = () -> {
             try {
                 startActivity(new Intent(this, ModelManagerActivity.class));
-                overridePendingTransition(0, 0);
             } catch (RuntimeException e) {
                 if (shutter != null) {
                     shutter.open(320);
