@@ -7,3 +7,6 @@ local.properties
 captures/
 *.jks
 *.keystore
+
+# Preview-only shared debug key (installs over preview-ui). Never use for stable releases.
+!app/hansub-debug.keystore

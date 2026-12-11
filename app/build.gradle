@@ -6,8 +6,30 @@ android {
         applicationId 'th.hansub.live'
         minSdk 26
         targetSdk 35
-        versionCode 7
-        versionName '0.7.0'
+        // Same scheme as the preview-ui channel (PR #2, last published 1049): CI numbers every build,
+        // so each APK installs over the previous preview. Local builds get 1000 and never replace a CI build.
+        versionCode 1000 + (System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger()
+        versionName '0.8.0-r1'
+    }
+    signingConfigs {
+        // Preview-only shared key (same certificate as preview-ui, SHA-256 a38e19c9…).
+        // Anyone with this repository can sign with it, so it must never sign a stable release.
+        // Stable builds will use a private key from CI secrets (planned in R8/R10).
+        sharedPreview {
+            storeFile file('hansub-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.sharedPreview }
+    }
+    lint {
+        // Report only for now: R1 records the lint baseline before any rule is made blocking.
+        abortOnError false
+        xmlReport true
+        htmlReport true
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

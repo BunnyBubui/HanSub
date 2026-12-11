@@ -34,8 +34,28 @@ jobs:
           python -m unittest -v test_translation
       - name: Android unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Android lint (report only)
+        run: gradle --no-daemon :app:lintDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HanSub-lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK can install over preview-ui
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BT="${ANDROID_HOME}/build-tools/35.0.0"
+          "$BT/aapt2" dump badging "$APK" | head -1
+          CERT=$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+          echo "Signer SHA-256: $CERT"
+          echo "APK SHA-256: $(sha256sum "$APK" | cut -d' ' -f1)"
+          test "$CERT" = "a38e19c9d0448610d52e55c9cc45cae3f0ec8575cbd86920d46398b801479b6c" \
+            || { echo "::error::APK is not signed with the preview-ui key"; exit 1; }
+          VC=$("$BT/aapt2" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          test "$VC" -gt 1049 || echo "::warning::versionCode $VC is not above preview-ui 1049"
       - uses: actions/upload-artifact@v4
         with:
           name: HanSub-debug-apk
