@@ -15,6 +15,15 @@
         <activity android:name=".capture.CaptureActivity" android:exported="false"/>
         <service android:name=".capture.CaptureService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <activity android:name=".ModelManagerActivity" android:exported="false"/>
+        <activity android:name=".ImageTranslateActivity" android:exported="true" android:launchMode="singleTop"
+            android:label="แปลภาพด้วย HanSub">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".capture.SnapshotService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

@@ -21,6 +21,11 @@ final class SubText {
      * Cuts Chinese text after sentence-ending marks. Pieces shorter than four characters are joined to the
      * one before, so a lone "好。" does not become its own subtitle line.
      */
+    /** True when the text has at least one Chinese character. */
+    static boolean hasHan(String text) {
+        return text != null && HAN.matcher(text).find();
+    }
+
     static java.util.List<String> sentences(String chinese) {
         java.util.List<String> out = new java.util.ArrayList<>();
         if (chinese == null) return out;

@@ -1,0 +1,563 @@
+package th.hansub.live;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.media.ExifInterface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
+
+import java.io.File;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import th.hansub.live.translation.LocalTranslationEngine;
+
+/**
+ * Translates the Chinese text in one picture: a photo the person picks, an image shared into HanSub,
+ * or a single screen snapshot taken by {@link th.hansub.live.capture.SnapshotService}.
+ * Needs no storage permission. The picture stays in memory; a snapshot file in the cache is deleted
+ * when this page closes. Translation is on the device (ML Kit), whatever cloud mode is selected.
+ */
+public final class ImageTranslateActivity extends Activity {
+    public static final String EXTRA_SNAPSHOT = "snapshot_path";
+    public static final String EXTRA_SNAPSHOT_NOTE = "snapshot_note";
+    private static final int REQUEST_PICK = 31;
+    private static final int REQUEST_SNAPSHOT = 32;
+    /** Longest side kept in memory. Enough for OCR of screen text; keeps a 50 MP photo from causing OOM. */
+    public static final int MAX_SIDE = 2048;
+    private static final long MAX_BYTES = 40L * 1024 * 1024;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private TextRecognizer recognizer;
+    private LocalTranslationEngine translator;
+    private boolean translatorReady, closed;
+    private int generation;
+
+    private Notice notice;
+    private ImageView preview;
+    private TextView status;
+    private LinearLayout results;
+    private Bitmap image;
+    private File snapshot;
+    private final List<String[]> blocks = new ArrayList<>();
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout host = new FrameLayout(this);
+        host.setBackground(Glass.page());
+        ScrollView page = new ScrollView(this);
+        page.setFillViewport(true);
+        Glass.Column column = new Glass.Column(this, 620);
+        column.setPadding(dp(18), dp(14), dp(18), dp(28));
+        page.addView(column, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
+        host.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(host);
+        notice = new Notice(host);
+        Glass.fitSystemBars(page, (l, t, r, b) -> notice.setBottomInset(b));
+
+        column.addView(Glass.text(this, "แปลภาพ", 24, Glass.TEXT, true));
+        add(column, Glass.text(this, "อ่านข้อความจีนในภาพแล้วแปลเป็นไทยบนเครื่อง ไม่ต้องให้สิทธิ์คลังภาพ", 13, Glass.TEXT3, false), 4);
+
+        Glass.Btn pick = Glass.button(this, "เลือกภาพ", Glass.ACCENT, Glass.ON_ACCENT);
+        pick.setOnClickListener(v -> pickImage());
+        Glass.Btn snap = Glass.button(this, "จับหน้าจอ", Glass.ACCENT, Glass.ON_ACCENT);
+        snap.setOnClickListener(v -> askSnapshot());
+        add(column, pair(pick, snap), 16);
+        Glass.Btn rotate = Glass.button(this, "หมุน 90°", Glass.FILL_STRONG, Glass.TEXT);
+        rotate.setOnClickListener(v -> rotate());
+        Glass.Btn retry = Glass.button(this, "อ่านใหม่", Glass.FILL_STRONG, Glass.TEXT);
+        retry.setOnClickListener(v -> recognize());
+        add(column, pair(rotate, retry), 8);
+
+        preview = new ImageView(this);
+        preview.setAdjustViewBounds(true);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setBackground(Glass.panel(this, 16, Glass.FILL));
+        preview.setPadding(dp(6), dp(6), dp(6), dp(6));
+        preview.setMaxHeight(dp(360));
+        preview.setContentDescription("ภาพที่จะแปล");
+        add(column, preview, 14);
+
+        status = Glass.text(this, "", 14, Glass.TEXT2, false);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(column, status, 12);
+
+        Glass.Btn copyAll = Glass.button(this, "คัดลอกคำแปลทั้งหมด", Glass.FILL_STRONG, Glass.TEXT);
+        copyAll.setOnClickListener(v -> copyAll());
+        add(column, copyAll, 10);
+
+        results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        add(column, results, 6);
+
+        recognizer = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+        prepareTranslator();
+        handle(getIntent(), state == null);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handle(intent, true);
+    }
+
+    private void handle(Intent intent, boolean openPickerIfEmpty) {
+        String path = intent == null ? null : intent.getStringExtra(EXTRA_SNAPSHOT);
+        String snapshotNote = intent == null ? null : intent.getStringExtra(EXTRA_SNAPSHOT_NOTE);
+        if (path == null && snapshotNote != null) {
+            status.setText(snapshotNote);
+            return;
+        }
+        if (path != null) {
+            File file = new File(path);
+            // Only files this app wrote into its own cache are accepted.
+            if (!file.getAbsolutePath().startsWith(getCacheDir().getAbsolutePath())) return;
+            deleteSnapshot();
+            snapshot = file;
+            String note = intent.getStringExtra(EXTRA_SNAPSHOT_NOTE);
+            load(Uri.fromFile(file), note);
+            return;
+        }
+        Uri shared = null;
+        if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
+            shared = Build.VERSION.SDK_INT >= 33
+                    ? intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class)
+                    : intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        }
+        if (shared != null) load(shared, null);
+        else if (image == null) status.setText("เลือกภาพจากเครื่อง หรือกด \"จับหน้าจอ\" แล้วไปที่หน้าที่ต้องการแปล");
+    }
+
+    private LinearLayout pair(View a, View b) {
+        LinearLayout row = new LinearLayout(this);
+        row.addView(a, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 1f);
+        right.leftMargin = dp(8);
+        row.addView(b, right);
+        return row;
+    }
+
+    /** One screen snapshot: Android asks for screen sharing, then a floating button takes the picture. */
+    private void askSnapshot() {
+        if (th.hansub.live.capture.CaptureService.active || th.hansub.live.capture.SnapshotService.active
+                || getSharedPreferences("hansub", MODE_PRIVATE).getBoolean("running", false)) {
+            notice.show("หยุดการแปลเสียงหรือการแปลซับบนหน้าจอก่อน");
+            return;
+        }
+        android.media.projection.MediaProjectionManager m = getSystemService(android.media.projection.MediaProjectionManager.class);
+        if (m == null) {
+            status.setText("อุปกรณ์นี้ไม่รองรับการจับหน้าจอ");
+            return;
+        }
+        try {
+            startActivityForResult(m.createScreenCaptureIntent(), REQUEST_SNAPSHOT);
+        } catch (RuntimeException e) {
+            status.setText("เปิดหน้าขอสิทธิ์จับหน้าจอไม่ได้");
+        }
+    }
+
+    private void pickImage() {
+        Intent pick;
+        if (Build.VERSION.SDK_INT >= 33) {
+            pick = new Intent(MediaStore.ACTION_PICK_IMAGES);
+        } else {
+            pick = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        }
+        try {
+            startActivityForResult(pick, REQUEST_PICK);
+        } catch (RuntimeException e) {
+            status.setText("เปิดตัวเลือกภาพไม่ได้บนเครื่องนี้");
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == REQUEST_SNAPSHOT) {
+            if (result != RESULT_OK || data == null) {
+                status.setText("ไม่ได้รับสิทธิ์จับหน้าจอ");
+                return;
+            }
+            Intent start = new Intent(this, th.hansub.live.capture.SnapshotService.class)
+                    .setAction(th.hansub.live.capture.SnapshotService.START)
+                    .putExtra(th.hansub.live.capture.SnapshotService.CONSENT, data)
+                    .putExtra(th.hansub.live.capture.SnapshotService.RESULT, result);
+            try {
+                startForegroundService(start);
+                notice.show(android.provider.Settings.canDrawOverlays(this)
+                        ? "ไปที่หน้าที่ต้องการ แล้วกดปุ่ม \"จับภาพ\" ที่ลอยอยู่"
+                        : "จะจับภาพใน 5 วินาที ไปที่หน้าที่ต้องการได้เลย");
+                // Step out of the way so the person can open the app they want to translate.
+                main.postDelayed(() -> moveTaskToBack(true), 900);
+            } catch (RuntimeException e) {
+                status.setText("เริ่มจับหน้าจอไม่ได้: " + e.getClass().getSimpleName());
+            }
+            return;
+        }
+        if (request != REQUEST_PICK) return;
+        if (result == RESULT_OK && data != null && data.getData() != null) {
+            deleteSnapshot();
+            load(data.getData(), null);
+        } else if (image == null) {
+            status.setText("ยังไม่ได้เลือกภาพ");
+        }
+    }
+
+    private void load(Uri uri, String note) {
+        final int ticket = ++generation;
+        status.setText("กำลังเปิดภาพ…");
+        results.removeAllViews();
+        blocks.clear();
+        worker.execute(() -> {
+            String error = null;
+            Bitmap decoded = null;
+            try {
+                if (!"file".equals(uri.getScheme())) {
+                    String type = getContentResolver().getType(uri);
+                    if (type != null && !type.startsWith("image/")) throw new IllegalArgumentException("ไฟล์นี้ไม่ใช่รูปภาพ");
+                    long size = size(uri);
+                    if (size > MAX_BYTES) throw new IllegalArgumentException("ภาพใหญ่เกิน 40 MB");
+                }
+                decoded = decode(uri);
+                if (decoded == null) throw new IllegalArgumentException("เปิดภาพนี้ไม่ได้");
+            } catch (OutOfMemoryError oom) {
+                error = "หน่วยความจำไม่พอสำหรับภาพนี้";
+            } catch (Exception e) {
+                error = e instanceof IllegalArgumentException ? e.getMessage() : "เปิดภาพไม่ได้: " + e.getClass().getSimpleName();
+            }
+            final Bitmap ready = decoded;
+            final String failed = error;
+            main.post(() -> {
+                if (closed || ticket != generation) {
+                    if (ready != null) ready.recycle();
+                    return;
+                }
+                if (failed != null) {
+                    status.setText(failed);
+                    return;
+                }
+                setImage(ready);
+                if (note != null && !note.isEmpty()) notice.show(note);
+                recognize();
+            });
+        });
+    }
+
+    private long size(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+        } catch (RuntimeException ignored) {
+        }
+        return -1;
+    }
+
+    /** Decodes at a reduced sample size and applies the EXIF rotation. Runs on the worker thread. */
+    private Bitmap decode(Uri uri) throws Exception {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            BitmapFactory.decodeStream(in, null, bounds);
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, MAX_SIDE);
+        Bitmap bitmap;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            bitmap = BitmapFactory.decodeStream(in, null, options);
+        }
+        if (bitmap == null) return null;
+        int degrees = 0;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in != null) {
+                int o = new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                degrees = o == ExifInterface.ORIENTATION_ROTATE_90 ? 90
+                        : o == ExifInterface.ORIENTATION_ROTATE_180 ? 180
+                        : o == ExifInterface.ORIENTATION_ROTATE_270 ? 270 : 0;
+            }
+        } catch (Exception ignored) {
+            // PNG and screenshots have no EXIF; keep the picture as it is.
+        }
+        Bitmap scaled = fit(bitmap, MAX_SIDE);
+        return degrees == 0 ? scaled : rotated(scaled, degrees);
+    }
+
+    /** Power-of-two sample size so the longest side is at most about {@code max}. Package-private for tests. */
+    static int sampleSize(int width, int height, int max) {
+        int sample = 1;
+        int longest = Math.max(width, height);
+        while (longest / (sample * 2) >= max) sample *= 2;
+        return sample;
+    }
+
+    private static Bitmap fit(Bitmap source, int max) {
+        int longest = Math.max(source.getWidth(), source.getHeight());
+        if (longest <= max) return source;
+        float k = max / (float) longest;
+        Bitmap out = Bitmap.createScaledBitmap(source, Math.max(1, Math.round(source.getWidth() * k)),
+                Math.max(1, Math.round(source.getHeight() * k)), true);
+        if (out != source) source.recycle();
+        return out;
+    }
+
+    private static Bitmap rotated(Bitmap source, int degrees) {
+        Matrix m = new Matrix();
+        m.postRotate(degrees);
+        Bitmap out = Bitmap.createBitmap(source, 0, 0, source.getWidth(), source.getHeight(), m, true);
+        if (out != source) source.recycle();
+        return out;
+    }
+
+    private void setImage(Bitmap next) {
+        Bitmap old = image;
+        image = next;
+        preview.setImageBitmap(next);
+        Object marked = preview.getTag();
+        preview.setTag(null);
+        if (marked instanceof Bitmap && marked != next) ((Bitmap) marked).recycle();
+        if (old != null && old != next) old.recycle();
+    }
+
+    private void rotate() {
+        if (image == null) {
+            status.setText("เลือกภาพก่อน");
+            return;
+        }
+        try {
+            setImage(rotated(image.copy(Bitmap.Config.ARGB_8888, false), 90));
+            recognize();
+        } catch (OutOfMemoryError e) {
+            status.setText("หน่วยความจำไม่พอสำหรับหมุนภาพ");
+        }
+    }
+
+    private void recognize() {
+        if (image == null) {
+            status.setText("เลือกภาพก่อน");
+            return;
+        }
+        final int ticket = ++generation;
+        results.removeAllViews();
+        blocks.clear();
+        status.setText(blankImage(image)
+                ? "ภาพนี้เป็นสีดำเกือบทั้งหมด แอปต้นทางอาจป้องกันการจับภาพ"
+                : "กำลังอ่านข้อความในภาพ…");
+        final Bitmap source = image;
+        recognizer.process(InputImage.fromBitmap(source, 0))
+                .addOnSuccessListener(text -> {
+                    if (closed || ticket != generation) return;
+                    showBlocks(text, source, ticket);
+                })
+                .addOnFailureListener(e -> {
+                    if (closed || ticket != generation) return;
+                    status.setText("อ่านข้อความไม่สำเร็จ ลองหมุนภาพหรือเลือกภาพที่ชัดขึ้น");
+                });
+    }
+
+    /** True when nearly every sampled pixel is black: what FLAG_SECURE windows look like in a capture. */
+    static boolean blankImage(Bitmap b) {
+        int dark = 0, total = 0;
+        for (int y = 0; y < 12; y++) {
+            for (int x = 0; x < 12; x++) {
+                int p = b.getPixel((x * 2 + 1) * b.getWidth() / 24, (y * 2 + 1) * b.getHeight() / 24);
+                int light = ((p >> 16) & 0xff) + ((p >> 8) & 0xff) + (p & 0xff);
+                if (light < 24) dark++;
+                total++;
+            }
+        }
+        return dark >= total * 0.98;
+    }
+
+    private void showBlocks(Text text, Bitmap source, int ticket) {
+        List<Text.TextBlock> found = new ArrayList<>();
+        for (Text.TextBlock block : text.getTextBlocks()) {
+            if (block.getText() != null && !block.getText().trim().isEmpty()) found.add(block);
+        }
+        if (found.isEmpty()) {
+            status.setText("ไม่พบข้อความในภาพ ลองหมุนภาพ หรือใช้ภาพที่ตัวอักษรใหญ่และชัดขึ้น");
+            return;
+        }
+        markBoxes(source, found);
+        int chinese = 0;
+        for (int i = 0; i < found.size(); i++) {
+            String original = found.get(i).getText().trim();
+            boolean han = SubText.hasHan(original);
+            if (han) chinese++;
+            String[] row = {original, han ? "" : original};
+            blocks.add(row);
+            TextView thai = addRow(i + 1, original, han ? "กำลังแปล…" : "ไม่ใช่ภาษาจีน แสดงตามต้นฉบับ");
+            if (han) translate(row, thai, ticket);
+        }
+        status.setText("พบ " + found.size() + " ช่องข้อความ" + (chinese < found.size() ? " • จีน " + chinese + " ช่อง" : ""));
+    }
+
+    private void translate(String[] row, TextView target, int ticket) {
+        if (!translatorReady || translator == null) {
+            target.setText("ยังเตรียมโมเดลจีน→ไทยไม่เสร็จ กด \"อ่านใหม่\" อีกครั้ง หรือดาวน์โหลดในหน้าโมเดล");
+            return;
+        }
+        String source = row[0].replace('\n', ' ');
+        translator.translate(source, (thai, error) -> main.post(() -> {
+            if (closed || ticket != generation) return;
+            if (error == null && thai != null) {
+                row[1] = thai;
+                target.setText(thai);
+            } else {
+                target.setText("แปลไม่สำเร็จ");
+            }
+        }));
+    }
+
+    /** Draws numbered boxes on a preview copy so each result row can be matched to its place in the picture. */
+    private void markBoxes(Bitmap source, List<Text.TextBlock> found) {
+        Bitmap marked;
+        try {
+            marked = source.copy(Bitmap.Config.ARGB_8888, true);
+        } catch (OutOfMemoryError e) {
+            return;
+        }
+        if (marked == null) return;
+        Canvas canvas = new Canvas(marked);
+        float stroke = Math.max(2f, marked.getWidth() / 360f);
+        Paint box = new Paint(Paint.ANTI_ALIAS_FLAG);
+        box.setStyle(Paint.Style.STROKE);
+        box.setStrokeWidth(stroke);
+        box.setColor(Glass.ACCENT);
+        Paint tag = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tag.setColor(Glass.ACCENT);
+        Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ink.setColor(Glass.ON_ACCENT);
+        ink.setTextSize(stroke * 9);
+        ink.setFakeBoldText(true);
+        for (int i = 0; i < found.size(); i++) {
+            Rect r = found.get(i).getBoundingBox();
+            if (r == null) continue;
+            canvas.drawRect(r, box);
+            String n = String.valueOf(i + 1);
+            float w = ink.measureText(n) + stroke * 4;
+            float h = ink.getTextSize() + stroke * 2;
+            RectF label = new RectF(r.left, Math.max(0, r.top - h), r.left + w, Math.max(h, r.top));
+            canvas.drawRect(label, tag);
+            canvas.drawText(n, label.left + stroke * 2, label.bottom - stroke * 1.5f, ink);
+        }
+        preview.setImageBitmap(marked);
+        Object old = preview.getTag();
+        if (old instanceof Bitmap && old != marked) ((Bitmap) old).recycle();
+        preview.setTag(marked);
+    }
+
+    private TextView addRow(int number, String original, String thaiText) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(Glass.panel(this, 14, Glass.FILL));
+        card.addView(Glass.text(this, number + " • " + original, 14, Glass.TEXT3, false));
+        TextView thai = Glass.text(this, thaiText, 17, Glass.TEXT, true);
+        thai.setTextIsSelectable(true);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+        tp.topMargin = dp(6);
+        card.addView(thai, tp);
+        card.setOnLongClickListener(v -> {
+            copy(original + "\n" + thai.getText());
+            return true;
+        });
+        card.setContentDescription("ช่อง " + number + " กดค้างเพื่อคัดลอก");
+        add(results, card, 8);
+        return thai;
+    }
+
+    private void copyAll() {
+        if (blocks.isEmpty()) {
+            notice.show("ยังไม่มีคำแปลให้คัดลอก");
+            return;
+        }
+        StringBuilder out = new StringBuilder();
+        for (String[] row : blocks) {
+            if (out.length() > 0) out.append("\n\n");
+            out.append(row[1].isEmpty() ? row[0] : row[1]);
+        }
+        copy(out.toString());
+    }
+
+    private void copy(String value) {
+        ClipboardManager clip = getSystemService(ClipboardManager.class);
+        if (clip == null) return;
+        clip.setPrimaryClip(ClipData.newPlainText("HanSub", value));
+        if (Build.VERSION.SDK_INT < 33) notice.show("คัดลอกแล้ว");
+    }
+
+    private void prepareTranslator() {
+        String mode = getSharedPreferences("hansub", MODE_PRIVATE).getString("translation_mode", ModelCatalog.FAST);
+        // Pictures are translated on the device; cloud modes fall back to the one-step local pack.
+        translator = new LocalTranslationEngine(ModelCatalog.PIVOT.equals(mode) ? ModelCatalog.PIVOT : ModelCatalog.FAST);
+        translator.prepare((unused, error) -> main.post(() -> {
+            if (closed) return;
+            translatorReady = error == null;
+            if (!translatorReady) notice.show("เตรียมโมเดลแปลไม่สำเร็จ ตรวจในหน้าโมเดลและโหมดแปล");
+            else if (!blocks.isEmpty()) recognize();
+        }));
+    }
+
+    private void deleteSnapshot() {
+        if (snapshot != null) {
+            //noinspection ResultOfMethodCallIgnored
+            snapshot.delete();
+            snapshot = null;
+        }
+    }
+
+    private void add(LinearLayout parent, View view, int topDp) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = dp(topDp);
+        parent.addView(view, p);
+    }
+
+    private int dp(float v) {
+        return Glass.dp(this, v);
+    }
+
+    @Override protected void onDestroy() {
+        closed = true;
+        generation++;
+        worker.shutdownNow();
+        if (recognizer != null) recognizer.close();
+        if (translator != null) translator.close();
+        deleteSnapshot();
+        preview.setImageDrawable(null);
+        Object marked = preview.getTag();
+        if (marked instanceof Bitmap) ((Bitmap) marked).recycle();
+        if (image != null) image.recycle();
+        image = null;
+        super.onDestroy();
+    }
+}

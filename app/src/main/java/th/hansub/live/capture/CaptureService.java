@@ -85,6 +85,9 @@ public final class CaptureService extends Service {
         if(consent==null || intent.getIntExtra(RESULT,0)!=android.app.Activity.RESULT_OK){
             status="ไม่ได้รับสิทธิ์จับภาพ";stopSelf();return START_NOT_STICKY;
         }
+        if(SnapshotService.active){
+            status="กำลังจับภาพครั้งเดียวอยู่ ลองใหม่อีกครั้ง";stopSelf();return START_NOT_STICKY;
+        }
         if(getSharedPreferences("hansub",MODE_PRIVATE).getBoolean("running",false)){
             status="กรุณาหยุดโหมดไมโครโฟนก่อน";stopSelf();return START_NOT_STICKY;
         }

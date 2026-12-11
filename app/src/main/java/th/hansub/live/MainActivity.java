@@ -109,6 +109,8 @@ public class MainActivity extends Activity {
         View.OnClickListener checkUpdate = v -> onUpdateTile();
         TextView captureNote = Glass.text(this, "อ่านซับจีนบนจอด้วย OCR แล้วแปลขึ้นซับลอย", 12, Glass.TEXT3, false);
         View.OnClickListener openCapture = v -> openCapture();
+        TextView imageNote = Glass.text(this, "จับหน้าจอหรือเลือกรูป แล้วแปลข้อความจีนในภาพ", 12, Glass.TEXT3, false);
+        View.OnClickListener openImage = v -> openImage();
         TextView footer = Glass.text(this,
                 "รับเสียงจากไมค์หรือจากแอปที่เล่นอยู่ เลือกได้ในหน้าโมเดลและโหมดแปล\n"
                 + "ดาวน์โหลดโมเดลจีน+ไทยล่วงหน้าเพื่อให้เริ่มแปลได้เร็ว\n"
@@ -122,6 +124,7 @@ public class MainActivity extends Activity {
             LinearLayout right = vertical();
             addTo(right, wideTile(IconView.CHIP, "โมเดลและโหมดแปล", modelTileNote, null, openModels), 62);
             addTo(right, wideTile(IconView.WINDOW, "แปลซับบนหน้าจอ", captureNote, null, openCapture), 12);
+            addTo(right, wideTile(IconView.TRANSLATE, "แปลภาพ", imageNote, null, openImage), 12);
             addTo(right, wideTile(IconView.SHIELD, "สิทธิ์การใช้งาน", permNote, permBadge, openPerms), 12);
             addTo(right, wideTile(IconView.UPDATE, "ตรวจอัปเดตแอป", updateNote, updateBadge, checkUpdate), 12);
             addTo(right, footer, 18);
@@ -146,7 +149,14 @@ public class MainActivity extends Activity {
             pair.addView(modelTile, a);
             pair.addView(permTile, b);
             addTo(column, pair, 12);
-            addTo(column, wideTile(IconView.WINDOW, "แปลซับบนหน้าจอ", captureNote, null, openCapture), 12);
+            LinearLayout tools = new LinearLayout(this);
+            LinearLayout.LayoutParams ta = new LinearLayout.LayoutParams(0, dp(132), 1f);
+            ta.rightMargin = dp(6);
+            LinearLayout.LayoutParams tb = new LinearLayout.LayoutParams(0, dp(132), 1f);
+            tb.leftMargin = dp(6);
+            tools.addView(squareTile(IconView.WINDOW, "แปลซับบนหน้าจอ", captureNote, null, openCapture), ta);
+            tools.addView(squareTile(IconView.TRANSLATE, "แปลภาพ", imageNote, null, openImage), tb);
+            addTo(column, tools, 12);
             addTo(column, wideTile(IconView.UPDATE, "ตรวจอัปเดตแอป", updateNote, updateBadge, checkUpdate), 12);
             addTo(column, footer, 18);
             blocks.add(header);
@@ -574,8 +584,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void openImage() {
+        try {
+            startActivity(new Intent(this, ImageTranslateActivity.class));
+        } catch (RuntimeException e) {
+            notice.show("เปิดหน้าแปลภาพไม่ได้");
+        }
+    }
+
     private void startTranslation() {
-        if (th.hansub.live.capture.CaptureService.active) {
+        if (th.hansub.live.capture.CaptureService.active || th.hansub.live.capture.SnapshotService.active) {
             notice.show("หยุดการแปลซับบนหน้าจอก่อน แล้วค่อยเริ่มแปลเสียง");
             return;
         }

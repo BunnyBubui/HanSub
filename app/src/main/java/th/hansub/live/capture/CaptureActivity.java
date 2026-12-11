@@ -36,8 +36,8 @@ public final class CaptureActivity extends Activity {
         super.onCreate(state);profiles=new CaptureProfiles(this);
         ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);root.setPadding(24,36,24,24);scroll.addView(root);setContentView(scroll);
-        TextView title=new TextView(this);title.setText("Screen Capture • Phase 2");title.setTextSize(24);root.addView(title);
-        TextView help=new TextView(this);help.setText("เลือกโปรไฟล์และแนวหน้าจอ ลากกรอบบนแผนผังเพื่อกำหนดพื้นที่ซับ (ยังไม่ใช่ภาพสด) แล้วบันทึกก่อนเริ่มจับภาพ • ยังไม่เปิด OCR");root.addView(help);
+        TextView title=new TextView(this);title.setText("แปลซับบนหน้าจอ (OCR)");title.setTextSize(24);root.addView(title);
+        TextView help=new TextView(this);help.setText("เลือกโปรไฟล์และแนวหน้าจอ ลากกรอบบนแผนผังให้ครอบบริเวณซับจีน (แผนผัง ไม่ใช่ภาพจริง) บันทึก แล้วกดเริ่ม • คำแปลไทยจะขึ้นเป็นซับลอยด้านบนจอ ต้องอนุญาต \"แสดงทับแอปอื่น\" • ไม่บันทึกภาพหน้าจอ");root.addView(help);
         profile=new EditText(this);profile.setSingleLine(true);profile.setHint("ชื่อโปรไฟล์ / เกม");profile.setText(profiles.selected());root.addView(profile);
         landscape=new CheckBox(this);landscape.setText("แก้ไขพื้นที่แนวนอน");root.addView(landscape);
         button(root,"โหลดโปรไฟล์ / แนวที่เลือก",v->load());
@@ -67,7 +67,7 @@ public final class CaptureActivity extends Activity {
         Toast.makeText(this,"บันทึกแล้ว • ใช้ในการจับภาพครั้งถัดไป",Toast.LENGTH_SHORT).show();return true;
     }
     private void startCapture(){
-        if(CaptureService.active){Toast.makeText(this,"หยุดรอบเดิมก่อน",Toast.LENGTH_SHORT).show();return;}
+        if(CaptureService.active||SnapshotService.active){Toast.makeText(this,"หยุดรอบเดิมก่อน",Toast.LENGTH_SHORT).show();return;}
         if(getSharedPreferences("hansub",MODE_PRIVATE).getBoolean("running",false)){Toast.makeText(this,"หยุดโหมดไมโครโฟนก่อน",Toast.LENGTH_SHORT).show();return;}
         if(!save())return;
         MediaProjectionManager m=getSystemService(MediaProjectionManager.class);
