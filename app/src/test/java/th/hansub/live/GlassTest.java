@@ -47,4 +47,17 @@ public class GlassTest {
     private static int brightness(int c) {
         return (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) / 3;
     }
+
+    @org.junit.Test public void bothThemesKeepReadableContrast() {
+        for (boolean light : new boolean[]{false, true}) {
+            Glass.set(light);
+            assertTrue(Math.abs(brightness(Glass.ACCENT) - brightness(Glass.ON_ACCENT)) > 100);
+            assertTrue(Math.abs(brightness(Glass.BG) - brightness(Glass.TEXT)) > 160);
+        }
+        Glass.set(false);
+        assertTrue(Glass.wantsLight("system", false));
+        assertTrue(!Glass.wantsLight("system", true));
+        assertTrue(Glass.wantsLight("light", true));
+        assertTrue(!Glass.wantsLight("dark", false));
+    }
 }

@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Glass.apply(this);
         build(state == null);
     }
 
@@ -111,6 +112,10 @@ public class MainActivity extends Activity {
         View.OnClickListener openCapture = v -> openCapture();
         TextView imageNote = Glass.text(this, "จับหน้าจอหรือเลือกรูป แล้วแปลข้อความจีนในภาพ", 12, Glass.TEXT3, false);
         View.OnClickListener openImage = v -> openImage();
+        TextView diagNote = Glass.text(this, "สิทธิ์ โมเดล และความสามารถของเครื่องนี้", 12, Glass.TEXT3, false);
+        View.OnClickListener openDiag = v -> {
+            try { startActivity(new Intent(this, DiagnosticsActivity.class)); } catch (RuntimeException ignored) { }
+        };
         TextView footer = Glass.text(this,
                 "รับเสียงจากไมค์หรือจากแอปที่เล่นอยู่ เลือกได้ในหน้าโมเดลและโหมดแปล\n"
                 + "ดาวน์โหลดโมเดลจีน+ไทยล่วงหน้าเพื่อให้เริ่มแปลได้เร็ว\n"
@@ -123,10 +128,11 @@ public class MainActivity extends Activity {
             addTo(left, hero, 18);
             LinearLayout right = vertical();
             addTo(right, wideTile(IconView.CHIP, "โมเดลและโหมดแปล", modelTileNote, null, openModels), 62);
-            addTo(right, wideTile(IconView.WINDOW, "แปลซับบนหน้าจอ", captureNote, null, openCapture), 12);
-            addTo(right, wideTile(IconView.TRANSLATE, "แปลภาพ", imageNote, null, openImage), 12);
+            addTo(right, wideTile(IconView.FRAME, "แปลซับบนหน้าจอ", captureNote, null, openCapture), 12);
+            addTo(right, wideTile(IconView.IMAGE, "แปลภาพ", imageNote, null, openImage), 12);
             addTo(right, wideTile(IconView.SHIELD, "สิทธิ์การใช้งาน", permNote, permBadge, openPerms), 12);
             addTo(right, wideTile(IconView.UPDATE, "ตรวจอัปเดตแอป", updateNote, updateBadge, checkUpdate), 12);
+            addTo(right, wideTile(IconView.CHECK, "ตรวจสอบระบบ", diagNote, null, openDiag), 12);
             addTo(right, footer, 18);
             LinearLayout both = new LinearLayout(this);
             both.addView(left, new LinearLayout.LayoutParams(0, -2, 1.1f));
@@ -154,16 +160,18 @@ public class MainActivity extends Activity {
             ta.rightMargin = dp(6);
             LinearLayout.LayoutParams tb = new LinearLayout.LayoutParams(0, dp(132), 1f);
             tb.leftMargin = dp(6);
-            tools.addView(squareTile(IconView.WINDOW, "แปลซับบนหน้าจอ", captureNote, null, openCapture), ta);
-            tools.addView(squareTile(IconView.TRANSLATE, "แปลภาพ", imageNote, null, openImage), tb);
+            tools.addView(squareTile(IconView.FRAME, "แปลซับบนหน้าจอ", captureNote, null, openCapture), ta);
+            tools.addView(squareTile(IconView.IMAGE, "แปลภาพ", imageNote, null, openImage), tb);
             addTo(column, tools, 12);
             addTo(column, wideTile(IconView.UPDATE, "ตรวจอัปเดตแอป", updateNote, updateBadge, checkUpdate), 12);
+            addTo(column, wideTile(IconView.CHECK, "ตรวจสอบระบบ", diagNote, null, openDiag), 12);
             addTo(column, footer, 18);
             blocks.add(header);
             blocks.add(hero);
             blocks.add(pair);
             blocks.add(children(column).get(3));
             blocks.add(children(column).get(4));
+            blocks.add(children(column).get(5));
             blocks.add(footer);
         }
         buildSheet();
@@ -202,8 +210,29 @@ public class MainActivity extends Activity {
         row.addView(logo, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0, -2, 1f);
         nameParams.leftMargin = dp(8);
-        row.addView(Glass.text(this, "HanSub", 22, Glass.TEXT, true), nameParams);
-        row.addView(Glass.chip(this, "v" + versionName(), false));
+        LinearLayout names = vertical();
+        names.addView(Glass.text(this, "HanSub", 22, Glass.TEXT, true));
+        names.addView(Glass.text(this, "ซับจีน → ไทย บนเครื่องคุณ • v" + versionName(), 12, Glass.TEXT3, false));
+        row.addView(names, nameParams);
+        FrameLayout theme = new FrameLayout(this);
+        theme.setBackground(Glass.panel(this, 12, Glass.FILL_STRONG));
+        theme.setClickable(true);
+        theme.setContentDescription(Glass.LIGHT ? "เปลี่ยนเป็นธีมมืด" : "เปลี่ยนเป็นธีมสว่าง");
+        IconView glyph = new IconView(this, Glass.LIGHT ? IconView.MOON : IconView.SUN);
+        glyph.setTint(Glass.TEXT2);
+        theme.addView(glyph, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        theme.setOnClickListener(v -> {
+            Glass.choose(this, Glass.LIGHT ? Glass.DARK_THEME : Glass.LIGHT_THEME);
+            recreate();
+        });
+        theme.setOnLongClickListener(v -> {
+            Glass.choose(this, Glass.SYSTEM);
+            notice.show("ใช้ธีมตามระบบ");
+            recreate();
+            return true;
+        });
+        Motion.touchable(theme);
+        row.addView(theme, new LinearLayout.LayoutParams(dp(46), dp(46)));
         return row;
     }
 
@@ -221,9 +250,9 @@ public class MainActivity extends Activity {
         status = Glass.text(this, "พร้อมเริ่มแปล", 14, Glass.TEXT2, true);
         statusRow.addView(status);
         addTo(hero, statusRow, 0);
-        addTo(hero, Glass.text(this, "ดูหนังจีน\nพร้อมซับไทย", 30, Glass.TEXT, true), 14);
+        addTo(hero, captionStrip(), 14);
         addTo(hero, Glass.text(this,
-                "แปลภาษาจีนกลางเป็นไทยแบบใกล้เรียลไทม์ พร้อมซับลอยบนหน้าจอ", 14, Glass.TEXT2, false), 8);
+                "แปลภาษาจีนกลางเป็นไทยแบบใกล้เรียลไทม์ ซับลอยอยู่บนแอปที่คุณดู", 14, Glass.TEXT2, false), 12);
 
         toggle = Glass.action(this, IconView.PLAY, "เริ่มแปลและแสดงซับ", Glass.ACCENT, Glass.ON_ACCENT);
         toggle.setOnClickListener(v -> {
@@ -234,6 +263,23 @@ public class MainActivity extends Activity {
         tp.topMargin = dp(22);
         hero.addView(toggle, tp);
         return hero;
+    }
+
+    /** The app's signature: a two-line caption, small Chinese over large Thai, always on black like real subtitles. */
+    private View captionStrip() {
+        LinearLayout strip = vertical();
+        strip.setPadding(dp(16), dp(14), dp(16), dp(15));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xff0c0b09);
+        bg.setCornerRadius(dp(14));
+        strip.setBackground(bg);
+        strip.addView(Glass.text(this, "你终于来了", 14, 0xffc9bfae, false));
+        TextView th = Glass.text(this, "ในที่สุดคุณก็มาแล้ว", 21, 0xffffffff, true);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.topMargin = dp(2);
+        strip.addView(th, tp);
+        strip.setContentDescription("ตัวอย่างซับ: จีนบรรทัดบน ไทยบรรทัดล่าง");
+        return strip;
     }
 
     /** A tile with an icon at the top left, the name and a note at the bottom. */

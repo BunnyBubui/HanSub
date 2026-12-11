@@ -12,9 +12,9 @@ import android.view.View;
  * Small line icons drawn with paths on a 24-unit grid, so the app needs no image files.
  * Strokes are round and a little heavier than hairline, in the style of Lumora's icons.
  */
-final class IconView extends View {
-    static final int MIC = 0, WINDOW = 1, BELL = 2, CHECK = 3, PLAY = 4, STOP = 5, TRANSLATE = 6,
-            SHIELD = 7, CHEVRON = 8, CHIP = 9, UPDATE = 10;
+public final class IconView extends View {
+    public static final int MIC = 0, WINDOW = 1, BELL = 2, CHECK = 3, PLAY = 4, STOP = 5, TRANSLATE = 6,
+            SHIELD = 7, CHEVRON = 8, CHIP = 9, UPDATE = 10, MOON = 11, SUN = 12, IMAGE = 13, FRAME = 14, BACK = 15;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -22,7 +22,7 @@ final class IconView extends View {
     private int tint = Glass.ACCENT;
     private float weight = 2f;
 
-    IconView(Context c, int kind) {
+    public IconView(Context c, int kind) {
         super(c);
         this.kind = kind;
         paint.setStrokeCap(Paint.Cap.ROUND);
@@ -30,8 +30,8 @@ final class IconView extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    void setKind(int kind) { this.kind = kind; invalidate(); }
-    void setTint(int tint) { this.tint = tint; invalidate(); }
+    public void setKind(int kind) { this.kind = kind; invalidate(); }
+    public void setTint(int tint) { this.tint = tint; invalidate(); }
     void setWeight(float weight) { this.weight = weight; invalidate(); }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -121,6 +121,46 @@ final class IconView extends View {
                 path.lineTo(16.5f, 10.5f);
                 path.moveTo(5f, 19.5f);
                 path.lineTo(19f, 19.5f);
+                break;
+            case MOON: {
+                Path disc = new Path();
+                disc.addCircle(12f, 12f, 8f, Path.Direction.CW);
+                Path bite = new Path();
+                bite.addCircle(16.5f, 8.5f, 7f, Path.Direction.CW);
+                disc.op(bite, Path.Op.DIFFERENCE);
+                path.addPath(disc);
+                break;
+            }
+            case SUN:
+                path.addCircle(12f, 12f, 4f, Path.Direction.CW);
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI / 4 * i;
+                    float cx = (float) Math.cos(a), cy = (float) Math.sin(a);
+                    path.moveTo(12f + cx * 7f, 12f + cy * 7f);
+                    path.lineTo(12f + cx * 9.5f, 12f + cy * 9.5f);
+                }
+                break;
+            case IMAGE:
+                path.addRoundRect(new RectF(3.5f, 5f, 20.5f, 19f), 3f, 3f, Path.Direction.CW);
+                path.addCircle(9f, 10f, 1.6f, Path.Direction.CW);
+                path.moveTo(4.5f, 17.5f);
+                path.lineTo(9.5f, 13f);
+                path.lineTo(13f, 16f);
+                path.lineTo(16f, 13.5f);
+                path.lineTo(20f, 17f);
+                break;
+            case FRAME:
+                path.moveTo(4f, 9f); path.lineTo(4f, 5f); path.lineTo(8f, 5f);
+                path.moveTo(16f, 5f); path.lineTo(20f, 5f); path.lineTo(20f, 9f);
+                path.moveTo(20f, 15f); path.lineTo(20f, 19f); path.lineTo(16f, 19f);
+                path.moveTo(8f, 19f); path.lineTo(4f, 19f); path.lineTo(4f, 15f);
+                path.moveTo(8f, 13.5f); path.lineTo(16f, 13.5f);
+                path.moveTo(9.5f, 10.5f); path.lineTo(14.5f, 10.5f);
+                break;
+            case BACK:
+                path.moveTo(15f, 5f);
+                path.lineTo(8f, 12f);
+                path.lineTo(15f, 19f);
                 break;
             default:
                 break;

@@ -38,6 +38,10 @@ import th.hansub.live.overlay.SubtitleOverlay;
 public final class CaptureService extends Service {
     public static final String START="th.hansub.live.capture.START",STOP="th.hansub.live.capture.STOP";
     public static final String CONSENT="consent",RESULT="result";
+    /** Reopens the on-screen caption-box placer while capture runs. */
+    public static final String PLACE="th.hansub.live.capture.PLACE";
+    /** Boolean extra on START: open the placer over the video app before reading captions. */
+    public static final String EXTRA_PLACE_ON_SCREEN="place_on_screen";
     private static final String CHANNEL="hansub_screen";
     private static final int ID=202;
     public static volatile boolean active;
@@ -71,6 +75,9 @@ public final class CaptureService extends Service {
     private boolean translationReady;
     private int pendingRegion=-1;
     private String pendingText;
+    /** True while the user draws the box on screen: frames are skipped so the box is never read. */
+    private volatile boolean placing;
+    private RoiPlacer placer;
 
     private final MediaProjection.Callback callback=new MediaProjection.Callback(){
         @Override public void onStop(){status="ระบบหยุดการแชร์หน้าจอแล้ว";stopSelf();}
@@ -81,6 +88,7 @@ public final class CaptureService extends Service {
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null || STOP.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(PLACE.equals(intent.getAction())){if(active)openPlacer();return START_NOT_STICKY;}
         if(active)return START_NOT_STICKY;
         if(!START.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
         Intent consent=Build.VERSION.SDK_INT>=33?intent.getParcelableExtra(CONSENT,Intent.class):intent.getParcelableExtra(CONSENT);
@@ -114,6 +122,7 @@ public final class CaptureService extends Service {
             configure(size[0],size[1],true);
             active=true;
             status="กำลังจับภาพ • "+width+"×"+height;
+            if(intent.getBooleanExtra(EXTRA_PLACE_ON_SCREEN,false))openPlacer();
         }catch(RuntimeException e){status="เปิดจับภาพไม่ได้: "+e.getClass().getSimpleName();stopSelf();}
         return START_NOT_STICKY;
     }
@@ -122,7 +131,9 @@ public final class CaptureService extends Service {
         PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,CaptureActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("HanSub • กำลังจับภาพหน้าจอ").setContentText("เฉพาะพื้นที่ที่เลือก • OCR ภาษาจีน")
-            .setContentIntent(open).setOngoing(true).addAction(R.drawable.ic_notification,"หยุด",stop).build();
+            .setContentIntent(open).setOngoing(true)
+            .addAction(R.drawable.ic_notification,"ปรับกรอบ",PendingIntent.getService(this,3,new Intent(this,CaptureService.class).setAction(PLACE),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
+            .addAction(R.drawable.ic_notification,"หยุด",stop).build();
     }
     private int[] screenSize(){
         WindowManager wm=getSystemService(WindowManager.class);
@@ -157,11 +168,7 @@ public final class CaptureService extends Service {
                 if(reader!=null){reader.setOnImageAvailableListener(null,null);reader.close();}
                 reader=next;width=w;height=h;
                 for(FrameSampler s:samplers)s.clear();samplers.clear();
-                regions=new CaptureProfiles(this).load(profile,sw>sh);
-                for(CaptureRegion ignored:regions)samplers.add(new FrameSampler());
-                lastSample=0;interval=250;nextRegion=0;
-                captureEpoch++;segments.invalidate();pendingRegion=-1;pendingText=null;
-                latestText="";latestThai="";resetContexts();if(ocr!=null)ocr.reset();
+                loadRegions();
                 next.setOnImageAvailableListener(this::onImage,worker);
             }catch(RuntimeException e){
                 if(reader!=next)next.close();
@@ -169,11 +176,47 @@ public final class CaptureService extends Service {
             }
         }
     }
+    /** Reads the boxes for the current orientation and starts reading captions afresh. Hold {@code gate}. */
+    private void loadRegions(){
+        for(FrameSampler s:samplers)s.clear();samplers.clear();
+        regions=new CaptureProfiles(this).load(profile,sourceW>sourceH);
+        for(CaptureRegion ignored:regions)samplers.add(new FrameSampler());
+        lastSample=0;interval=250;nextRegion=0;
+        captureEpoch++;segments.invalidate();pendingRegion=-1;pendingText=null;
+        latestText="";latestThai="";resetContexts();if(ocr!=null)ocr.reset();
+    }
+    /** Shows the box over the app being watched. Saving replaces the first box of that orientation. */
+    private void openPlacer(){
+        if(closing)return;
+        if(placer!=null && placer.isOpen())return;
+        CaptureRegion first;
+        boolean wide;
+        synchronized(gate){wide=sourceW>sourceH;first=new CaptureProfiles(this).load(profile,true).get(0);}
+        placer=new RoiPlacer(this,new RoiPlacer.Listener(){
+            @Override public void onSaved(CaptureRegion region,boolean landscape){
+                CaptureProfiles store=new CaptureProfiles(CaptureService.this);
+                List<CaptureRegion> list=store.load(profile,landscape);
+                list.set(0,region);
+                store.save(profile,landscape,list);
+                synchronized(gate){if(!closing)loadRegions();}
+                placing=false;
+                showThai(landscape?"บันทึกกรอบแล้ว กำลังรอซับจีน…":"บันทึกกรอบแนวตั้งแล้ว กำลังรอซับจีน…");
+            }
+            @Override public void onCancelled(){placing=false;}
+        });
+        placing=true;
+        if(!placer.open(first)){
+            placing=false;placer=null;
+            status="วางกรอบบนจอไม่ได้: ต้องอนุญาต \"แสดงทับแอปอื่น\"";
+            return;
+        }
+        if(!wide)showThai("หมุนจอเป็นแนวนอนแล้ววางกรอบบนซับ");
+    }
     private void onImage(ImageReader from){
         synchronized(gate){
             if(closing || from!=reader)return;
             try(Image image=from.acquireLatestImage()){
-                if(image==null)return;
+                if(image==null || placing)return;
                 long now=SystemClock.elapsedRealtime();
                 if(now-lastSample<interval)return;
                 lastSample=now;frames++;
@@ -256,6 +299,7 @@ public final class CaptureService extends Service {
     }
     @Override public void onDestroy(){
         closing=true;active=false;segments.invalidate();captureEpoch++;
+        if(placer!=null){placer.close();placer=null;}placing=false;
         if(subtitles!=null){subtitles.close();subtitles=null;}
         if(translator!=null){translator.close();translator=null;}
         if(remote!=null){remote.close();remote=null;}

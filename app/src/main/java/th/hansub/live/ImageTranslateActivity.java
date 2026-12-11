@@ -78,6 +78,7 @@ public final class ImageTranslateActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Glass.apply(this);
         FrameLayout host = new FrameLayout(this);
         host.setBackground(Glass.page());
         ScrollView page = new ScrollView(this);

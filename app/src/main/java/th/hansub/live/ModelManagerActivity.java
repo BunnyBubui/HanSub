@@ -60,6 +60,7 @@ public class ModelManagerActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Glass.apply(this);
         host=new FrameLayout(this);
         host.setBackground(Glass.page());
         ScrollView page=new ScrollView(this);
