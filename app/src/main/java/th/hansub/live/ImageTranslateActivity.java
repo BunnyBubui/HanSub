@@ -63,6 +63,9 @@ public final class ImageTranslateActivity extends Activity {
     private TextRecognizer recognizer;
     private LocalTranslationEngine translator;
     private boolean translatorReady, closed;
+    private LocalTranslationEngine english;
+    private boolean englishReady, englishFailed;
+    private final List<Runnable> englishWaiting = new ArrayList<>();
     private int generation;
 
     private Notice notice;
@@ -88,7 +91,7 @@ public final class ImageTranslateActivity extends Activity {
         Glass.fitSystemBars(page, (l, t, r, b) -> notice.setBottomInset(b));
 
         column.addView(Glass.text(this, "แปลภาพ", 24, Glass.TEXT, true));
-        add(column, Glass.text(this, "อ่านข้อความจีนในภาพแล้วแปลเป็นไทยบนเครื่อง ไม่ต้องให้สิทธิ์คลังภาพ", 13, Glass.TEXT3, false), 4);
+        add(column, Glass.text(this, "อ่านข้อความจีนหรืออังกฤษในภาพแล้วแปลเป็นไทยบนเครื่อง ไม่ต้องให้สิทธิ์คลังภาพ", 13, Glass.TEXT3, false), 4);
 
         Glass.Btn pick = Glass.button(this, "เลือกภาพ", Glass.ACCENT, Glass.ON_ACCENT);
         pick.setOnClickListener(v -> pickImage());
@@ -429,13 +432,56 @@ public final class ImageTranslateActivity extends Activity {
         for (int i = 0; i < found.size(); i++) {
             String original = found.get(i).getText().trim();
             boolean han = SubText.hasHan(original);
+            boolean latin = !han && latinWords(original);
             if (han) chinese++;
-            String[] row = {original, han ? "" : original};
+            String[] row = {original, han || latin ? "" : original};
             blocks.add(row);
-            TextView thai = addRow(i + 1, original, han ? "กำลังแปล…" : "ไม่ใช่ภาษาจีน แสดงตามต้นฉบับ");
+            TextView thai = addRow(i + 1, original, han || latin ? "กำลังแปล…" : "ไม่ใช่จีนหรืออังกฤษ แสดงตามต้นฉบับ");
             if (han) translate(row, thai, ticket);
+            else if (latin) translateEnglish(row, thai, ticket);
         }
         status.setText("พบ " + found.size() + " ช่องข้อความ" + (chinese < found.size() ? " • จีน " + chinese + " ช่อง" : ""));
+        if (english != null && !englishReady) status.append(" • กำลังเตรียมโมเดลอังกฤษ→ไทย…");
+    }
+
+    /** At least one run of two Latin letters: worth sending to the English→Thai pack. */
+    static boolean latinWords(String text) {
+        return text != null && text.matches("(?s).*[A-Za-z]{2}.*");
+    }
+
+    /** English blocks: the en→th pack is prepared the first time a picture has English text in it. */
+    private void translateEnglish(String[] row, TextView target, int ticket) {
+        if (english == null) {
+            english = LocalTranslationEngine.english();
+            english.prepare((unused, error) -> main.post(() -> {
+                if (closed) return;
+                englishReady = error == null;
+                englishFailed = !englishReady;
+                if (!englishReady) notice.show("เตรียมโมเดลอังกฤษ→ไทยไม่สำเร็จ ดาวน์โหลดภาษาอังกฤษในหน้าโมเดล");
+                List<Runnable> waiting = new ArrayList<>(englishWaiting);
+                englishWaiting.clear();
+                for (Runnable r : waiting) r.run();
+            }));
+        }
+        Runnable go = () -> {
+            if (closed || ticket != generation) return;
+            if (!englishReady) {
+                target.setText("ยังไม่มีโมเดลอังกฤษ→ไทย ดาวน์โหลดภาษาอังกฤษในหน้าโมเดล");
+                return;
+            }
+            english.translate(row[0].replace('\n', ' '), (thai, error) -> main.post(() -> {
+                if (closed || ticket != generation) return;
+                if (error == null && thai != null) {
+                    row[1] = thai;
+                    target.setText(thai);
+                } else {
+                    target.setText("แปลไม่สำเร็จ");
+                }
+            }));
+        };
+        // Before the pack is ready, wait; after a failed prepare, go reports it at once.
+        if (englishReady || englishFailed) go.run();
+        else englishWaiting.add(go);
     }
 
     private void translate(String[] row, TextView target, int ticket) {
@@ -579,6 +625,7 @@ public final class ImageTranslateActivity extends Activity {
         worker.shutdownNow();
         if (recognizer != null) recognizer.close();
         if (translator != null) translator.close();
+        if (english != null) english.close();
         deleteSnapshot();
         preview.setImageDrawable(null);
         Object marked = preview.getTag();

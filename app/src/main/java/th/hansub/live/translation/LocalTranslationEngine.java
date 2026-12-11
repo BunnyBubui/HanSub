@@ -11,10 +11,18 @@ import th.hansub.live.core.PipelineContracts;
 /** Owns the original ML Kit clients and downloaded packs; no model is deleted. */
 public final class LocalTranslationEngine implements PipelineContracts.TranslationEngine {
     private final boolean pivot;
+    /** ML Kit source language: Chinese by default, English for English captions and picture text. */
+    private final String source;
     private Translator direct, chineseEnglish, englishThai;
     private boolean closed;
     private final TranslationCache<String> cache=new TranslationCache<>(128);
-    public LocalTranslationEngine(String mode) {pivot=ModelCatalog.PIVOT.equals(mode);}
+    public LocalTranslationEngine(String mode) {this(mode,TranslateLanguage.CHINESE);}
+    public LocalTranslationEngine(String mode,String sourceLanguage) {
+        source=TranslateLanguage.ENGLISH.equals(sourceLanguage)?TranslateLanguage.ENGLISH:TranslateLanguage.CHINESE;
+        // Pivot goes through English, so it only means something for Chinese.
+        pivot=ModelCatalog.PIVOT.equals(mode) && TranslateLanguage.CHINESE.equals(source);
+    }
+    public static LocalTranslationEngine english() {return new LocalTranslationEngine(ModelCatalog.FAST,TranslateLanguage.ENGLISH);}
     private Translator client(String source,String target) {
         return Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(source)
                 .setTargetLanguage(target).build());
@@ -31,7 +39,7 @@ public final class LocalTranslationEngine implements PipelineContracts.Translati
                     .addOnFailureListener(e->{if(!closed) cb.complete(null,e);});
             }).addOnFailureListener(e->{if(!closed) cb.complete(null,e);});
         } else {
-            direct=client(TranslateLanguage.CHINESE,TranslateLanguage.THAI);
+            direct=client(source,TranslateLanguage.THAI);
             direct.downloadModelIfNeeded(conditions)
                 .addOnSuccessListener(v->{if(!closed) cb.complete(null,null);})
                 .addOnFailureListener(e->{if(!closed) cb.complete(null,e);});

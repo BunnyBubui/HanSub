@@ -30,7 +30,7 @@ public final class CaptureActivity extends Activity {
     private CaptureProfiles profiles;
     private EditText profile;
     private TextView status,regionLabel;
-    private CheckBox landscape,locked;
+    private CheckBox landscape,locked,englishCaptions;
     private RoiView editor;
     private List<CaptureRegion> regions=new ArrayList<>();
     private int selected=0;
@@ -48,6 +48,10 @@ public final class CaptureActivity extends Activity {
         TextView help=new TextView(this);help.setText("เลือกโปรไฟล์และแนวหน้าจอ ลากกรอบบนแผนผังให้ครอบบริเวณซับจีน (แผนผัง ไม่ใช่ภาพจริง) บันทึก แล้วกดเริ่ม • คำแปลไทยจะขึ้นเป็นซับลอยด้านบนจอ ต้องอนุญาต \"แสดงทับแอปอื่น\" • ไม่บันทึกภาพหน้าจอ");root.addView(help);
         profile=new EditText(this);profile.setSingleLine(true);profile.setHint("ชื่อโปรไฟล์ / เกม");profile.setText(profiles.selected());root.addView(profile);
         landscape=new CheckBox(this);landscape.setText("แก้ไขพื้นที่แนวนอน");root.addView(landscape);
+        englishCaptions=new CheckBox(this);englishCaptions.setText("ซับเป็นภาษาอังกฤษ (แปล อังกฤษ→ไทย บนเครื่อง)");
+        englishCaptions.setChecked("en".equals(getSharedPreferences("hansub",MODE_PRIVATE).getString("ocr_language","zh")));
+        englishCaptions.setOnCheckedChangeListener((b,on)->getSharedPreferences("hansub",MODE_PRIVATE).edit().putString("ocr_language",on?"en":"zh").apply());
+        root.addView(englishCaptions);
         button(root,"โหลดโปรไฟล์ / แนวที่เลือก",v->load());
         locked=new CheckBox(this);locked.setText("ล็อกการลากกรอบ");root.addView(locked);
         regionLabel=new TextView(this);root.addView(regionLabel);

@@ -15,7 +15,9 @@ public final class ScreenOcr implements AutoCloseable {
     private boolean busy, closed;
     private int generation;
     private final TextConsensus[] consensus=new TextConsensus[4];
-    public ScreenOcr(){for(int i=0;i<4;i++)consensus[i]=new TextConsensus();}
+    public ScreenOcr(){this(false);}
+    /** The Chinese recognizer also reads Latin script, so English captions use the same model. */
+    public ScreenOcr(boolean english){for(int i=0;i<4;i++)consensus[i]=new TextConsensus(english);}
     public synchronized boolean offer(int region,int[] pixels,int w,int h,Listener listener){
         if(closed||busy||region<0||region>=4)return false;
         Bitmap bitmap=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);

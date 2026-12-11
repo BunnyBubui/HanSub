@@ -56,6 +56,8 @@ public final class CaptureService extends Service {
     private String profile;
     private volatile boolean closing;
     private th.hansub.live.ocr.ScreenOcr ocr;
+    /** English captions (en→th, on the device only); Chinese otherwise. */
+    private boolean english;
     /** Floating Thai subtitle for screen OCR. Null when overlay permission is missing. */
     private SubtitleOverlay subtitles;
     private int nextRegion;
@@ -105,7 +107,8 @@ public final class CaptureService extends Service {
             profile=new CaptureProfiles(this).selected();
             density=getResources().getDisplayMetrics().densityDpi;
             int[] size=screenSize();
-            ocr=new th.hansub.live.ocr.ScreenOcr();
+            english="en".equals(getSharedPreferences("hansub",MODE_PRIVATE).getString("ocr_language","zh"));
+            ocr=new th.hansub.live.ocr.ScreenOcr(english);
             openSubtitles();
             setupTranslation();
             configure(size[0],size[1],true);
@@ -207,8 +210,9 @@ public final class CaptureService extends Service {
         endpoint=prefs.getString("proxy_url","");
         token=CredentialStore.read(this);
         resetContexts();
-        translator=new LocalTranslationEngine(mode);
-        if(ModelCatalog.isCloud(mode))remote=new RemoteContextTranslator();
+        translator=english?LocalTranslationEngine.english():new LocalTranslationEngine(mode);
+        // The cloud backend is built for Chinese; English captions stay on the device.
+        if(ModelCatalog.isCloud(mode) && !english)remote=new RemoteContextTranslator();
         translator.prepare((v,error)->{
             if(closing)return;
             translationReady=error==null;

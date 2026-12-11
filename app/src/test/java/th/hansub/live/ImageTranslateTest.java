@@ -24,4 +24,11 @@ public class ImageTranslateTest {
         assertFalse(SubText.hasHan("สวัสดี"));
         assertFalse(SubText.hasHan(null));
     }
+
+    @Test public void latinWordDetection() {
+        assertTrue(ImageTranslateActivity.latinWords("Exit"));
+        assertTrue(ImageTranslateActivity.latinWords("Menu\n2F"));
+        assertFalse(ImageTranslateActivity.latinWords("A1 2 3"));
+        assertFalse(ImageTranslateActivity.latinWords("สวัสดี"));
+    }
 }

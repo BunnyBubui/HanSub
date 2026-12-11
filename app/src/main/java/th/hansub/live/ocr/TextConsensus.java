@@ -6,10 +6,22 @@ import java.text.Normalizer;
 public final class TextConsensus {
     private String pending="", emitted="";
     private int count;
+    /** Latin mode reads English captions; otherwise at least one Chinese character is required. */
+    private final boolean latin;
+    public TextConsensus(){this(false);}
+    public TextConsensus(boolean latin){this.latin=latin;}
+    /** True when the text is worth translating in this mode. Thai never is, so HanSub's own subtitle is ignored. */
+    boolean readable(String text){
+        if(latin){
+            long letters=text.codePoints().filter(c->(c>='A'&&c<='Z')||(c>='a'&&c<='z')).count();
+            return letters>=2;
+        }
+        return text.codePoints().anyMatch(c->Character.UnicodeScript.of(c)==Character.UnicodeScript.HAN);
+    }
     public String accept(String raw){
         String text=Normalizer.normalize(raw==null?"":raw,Normalizer.Form.NFKC).replaceAll("\\s+"," ").trim();
         if(text.length()>512)text=text.substring(0,512);
-        if(!text.codePoints().anyMatch(c->Character.UnicodeScript.of(c)==Character.UnicodeScript.HAN)){
+        if(!readable(text)){
             pending="";count=0;return null;
         }
         if(text.equals(pending))count++;else{pending=text;count=1;}
