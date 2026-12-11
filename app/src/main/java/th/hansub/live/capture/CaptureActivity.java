@@ -18,6 +18,9 @@ import java.util.List;
 /** Capture permission and visual normalized ROI editor. No screenshot is displayed or saved. */
 public final class CaptureActivity extends Activity {
     private static final int REQUEST=205;
+    /** A cleaned YouTube link from ShareLinkActivity: opened in YouTube once capture has started. */
+    public static final String EXTRA_OPEN_URL="open_url";
+    private String openUrl;
     private final Handler main=new Handler(Looper.getMainLooper());
     private CaptureProfiles profiles;
     private EditText profile;
@@ -53,6 +56,12 @@ public final class CaptureActivity extends Activity {
         button(root,"เริ่มจับภาพหน้าจอ",v->startCapture());
         button(root,"หยุดจับภาพ",v->{stopService(new Intent(this,CaptureService.class));});
         button(root,"กลับหน้าหลัก",v->finish());
+        openUrl=getIntent().getStringExtra(EXTRA_OPEN_URL);
+        if(openUrl!=null){
+            TextView link=new TextView(this);
+            link.setText("ลิงก์ที่แชร์มา: "+openUrl+"\nตั้งพื้นที่ซับแล้วกดเริ่ม แอปจะเปิดวิดีโอใน YouTube ให้ อย่าลืมเปิดคำบรรยาย (CC) ภาษาจีน");
+            root.addView(link,1);
+        }
         load();
     }
     private void button(LinearLayout parent,String label,View.OnClickListener click){
@@ -80,7 +89,14 @@ public final class CaptureActivity extends Activity {
         if(result!=RESULT_OK||data==null){status.setText("ไม่ได้รับสิทธิ์จับภาพ");return;}
         Intent i=new Intent(this,CaptureService.class).setAction(CaptureService.START)
             .putExtra(CaptureService.CONSENT,data).putExtra(CaptureService.RESULT,result);
-        try{startForegroundService(i);}catch(RuntimeException e){status.setText("เริ่มจับภาพไม่ได้: "+e.getClass().getSimpleName());}
+        try{startForegroundService(i);}catch(RuntimeException e){status.setText("เริ่มจับภาพไม่ได้: "+e.getClass().getSimpleName());return;}
+        if(openUrl!=null){
+            String url=openUrl;openUrl=null;
+            main.postDelayed(()->{
+                try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)));}
+                catch(RuntimeException e){status.setText("เปิดวิดีโอไม่ได้ ไปที่ YouTube เองได้เลย");}
+            },600);
+        }
     }
     @Override protected void onResume(){super.onResume();main.removeCallbacks(refresh);main.post(refresh);}
     @Override protected void onPause(){main.removeCallbacks(refresh);super.onPause();}
