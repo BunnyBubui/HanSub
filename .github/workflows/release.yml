@@ -1,0 +1,89 @@
+name: Build signed release (com.app.hansub)
+# Manual only. Signs with the private key kept in GitHub Secrets and leaves a DRAFT release for you to review and publish.
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Version name, for example 1.0.0"
+        required: true
+        default: "1.0.0"
+concurrency:
+  group: hansub-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      APP_ID: com.app.hansub
+      PREVIEW_CERT: a38e19c9d0448610d52e55c9cc45cae3f0ec8575cbd86920d46398b801479b6c
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release secrets exist
+        env:
+          K1: ${{ secrets.HANSUB_KEYSTORE_BASE64 }}
+          K2: ${{ secrets.HANSUB_KEYSTORE_PASSWORD }}
+          K3: ${{ secrets.HANSUB_KEY_ALIAS }}
+          K4: ${{ secrets.HANSUB_KEY_PASSWORD }}
+        run: |
+          for n in K1:HANSUB_KEYSTORE_BASE64 K2:HANSUB_KEYSTORE_PASSWORD K3:HANSUB_KEY_ALIAS K4:HANSUB_KEY_PASSWORD; do
+            v="${n%%:*}"; name="${n##*:}"
+            if [ -z "${!v}" ]; then echo "::error::Secret $name is not set (Settings > Secrets and variables > Actions)"; exit 1; fi
+          done
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK using preinstalled command-line tools
+        run: |
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Fetch sherpa-onnx Android library
+        run: |
+          mkdir -p app/libs
+          curl -fsSL --retry 3 -o app/libs/sherpa-onnx-2.0.2.aar \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.2/sherpa-onnx-2.0.2.aar
+      - name: Android unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Decode private key
+        env:
+          KEYSTORE_B64: ${{ secrets.HANSUB_KEYSTORE_BASE64 }}
+        run: |
+          KS="$RUNNER_TEMP/hansub-release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
+          echo "HANSUB_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+      - name: Build release APK
+        env:
+          HANSUB_KEYSTORE_PASSWORD: ${{ secrets.HANSUB_KEYSTORE_PASSWORD }}
+          HANSUB_KEY_ALIAS: ${{ secrets.HANSUB_KEY_ALIAS }}
+          HANSUB_KEY_PASSWORD: ${{ secrets.HANSUB_KEY_PASSWORD }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: gradle --no-daemon :app:assembleRelease -PhansubAppId="$APP_ID" -PhansubVersionName="$VERSION_NAME"
+      - name: Verify package, signer and version
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          BT="${ANDROID_HOME}/build-tools/35.0.0"
+          "$BT/aapt2" dump badging "$APK" | head -1
+          grep -q "package: name='$APP_ID'" <("$BT/aapt2" dump badging "$APK") || { echo "::error::wrong package"; exit 1; }
+          CERT=$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+          echo "Signer SHA-256: $CERT"
+          test "$CERT" != "$PREVIEW_CERT" || { echo "::error::release is signed with the public preview key"; exit 1; }
+          echo "APK SHA-256: $(sha256sum "$APK" | cut -d' ' -f1)"
+          echo "CERT=$CERT" >> "$GITHUB_ENV"
+      - name: Remove key from runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/hansub-release.jks"
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "HanSub-${VERSION_NAME}.apk"
+          SHA=$(sha256sum "HanSub-${VERSION_NAME}.apk" | cut -d' ' -f1)
+          gh release create "v${VERSION_NAME}" "HanSub-${VERSION_NAME}.apk" --draft --target "$GITHUB_SHA" \
+            --title "HanSub ${VERSION_NAME}" \
+            --notes "Release build. Package ${APP_ID}. Signer SHA-256: ${CERT}. APK SHA-256: ${SHA}. Not validated on a device yet."

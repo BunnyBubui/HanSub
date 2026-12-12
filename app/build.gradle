@@ -5,13 +5,14 @@ android {
     // Pinned so a build does not depend on which NDK the machine happens to have.
     ndkVersion '27.2.12479018'
     defaultConfig {
-        applicationId 'th.hansub.live'
+        // Preview builds keep th.hansub.live. The release workflow passes -PhansubAppId=com.app.hansub.
+        applicationId (project.findProperty('hansubAppId') ?: 'th.hansub.live')
         minSdk 26
         targetSdk 35
         // Same scheme as the preview-ui channel (PR #2, last published 1049): CI numbers every build,
         // so each APK installs over the previous preview. Local builds get 1000 and never replace a CI build.
         versionCode 1000 + (System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger()
-        versionName '0.8.0-r1'
+        versionName (project.findProperty('hansubVersionName') ?: '0.8.0-r1')
         // The speech engine ships native code; phones from the last ten years are all ARM.
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
         // The local translator (llama.cpp) is built for 64-bit ARM only.
@@ -35,6 +36,21 @@ android {
     }
     buildTypes {
         debug { signingConfig signingConfigs.sharedPreview }
+        release {
+            // The private release key comes only from environment variables set by the release workflow
+            // (decoded from GitHub Secrets). Without them the release APK stays unsigned, never preview-signed.
+            def keystorePath = System.getenv('HANSUB_KEYSTORE_FILE')
+            if (keystorePath) {
+                signingConfig signingConfigs.create('release') {
+                    storeFile file(keystorePath)
+                    storePassword System.getenv('HANSUB_KEYSTORE_PASSWORD')
+                    keyAlias System.getenv('HANSUB_KEY_ALIAS')
+                    keyPassword System.getenv('HANSUB_KEY_PASSWORD')
+                }
+            }
+            // Shrinking is off: sherpa-onnx and llama.cpp call back into Java from native code.
+            minifyEnabled false
+        }
     }
     lint {
         // Report only for now: R1 records the lint baseline before any rule is made blocking.

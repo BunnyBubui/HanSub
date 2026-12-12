@@ -103,6 +103,11 @@ final class UpdateChecker {
     static void check(Context context, Callback callback) {
         final Context app = context.getApplicationContext();
         final Handler main = new Handler(Looper.getMainLooper());
+        if (!"th.hansub.live".equals(app.getPackageName())) {
+            // Preview builds are signed with the shared preview key; a release build must never be pointed at them.
+            main.post(() -> callback.done(FAILED, 0L, installedCode(app)));
+            return;
+        }
         new Thread(() -> {
             long remote = 0L;
             HttpURLConnection conn = null;
