@@ -9,7 +9,7 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 /** A glass notice at the bottom of a screen, shown in place of a system toast. It grows out of the bottom edge and shrinks back. */
-final class Notice {
+public final class Notice {
     private final FrameLayout host;
     private final Context context;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -29,7 +29,7 @@ final class Notice {
         bottomInset = px;
     }
 
-    void show(String message) {
+    public void show(String message) {
         if (view == null) {
             view = Glass.text(context, "", 13, Glass.TEXT, true);
             view.setGravity(Gravity.CENTER);
@@ -57,7 +57,7 @@ final class Notice {
         handler.postDelayed(hide, 3400);
     }
 
-    void cancel() {
+    public void cancel() {
         handler.removeCallbacksAndMessages(null);
     }
 }

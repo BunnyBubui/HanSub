@@ -69,6 +69,7 @@ public final class ImageTranslateActivity extends Activity {
     private int generation;
 
     private Notice notice;
+    private Ui.Screen screen;
     private CropView preview;
     private TextView status;
     private LinearLayout results;
@@ -79,55 +80,44 @@ public final class ImageTranslateActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Glass.apply(this);
-        FrameLayout host = new FrameLayout(this);
-        host.setBackground(Glass.page());
-        ScrollView page = new ScrollView(this);
-        page.setFillViewport(true);
-        Glass.Column column = new Glass.Column(this, 620);
-        column.setPadding(dp(18), dp(14), dp(18), dp(28));
-        page.addView(column, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
-        host.addView(page, new FrameLayout.LayoutParams(-1, -1));
-        setContentView(host);
-        notice = new Notice(host);
-        Glass.fitSystemBars(page, (l, t, r, b) -> notice.setBottomInset(b));
-
-        column.addView(Glass.text(this, "แปลภาพ", 24, Glass.TEXT, true));
-        add(column, Glass.text(this, "อ่านข้อความจีนหรืออังกฤษในภาพแล้วแปลเป็นไทยบนเครื่อง ไม่ต้องให้สิทธิ์คลังภาพ", 13, Glass.TEXT3, false), 4);
-
-        Glass.Btn pick = Glass.button(this, "เลือกภาพ", Glass.ACCENT, Glass.ON_ACCENT);
-        pick.setOnClickListener(v -> pickImage());
-        Glass.Btn snap = Glass.button(this, "จับหน้าจอ", Glass.ACCENT, Glass.ON_ACCENT);
-        snap.setOnClickListener(v -> askSnapshot());
-        add(column, pair(pick, snap), 16);
-        Glass.Btn rotate = Glass.button(this, "หมุน 90°", Glass.FILL_STRONG, Glass.TEXT);
-        rotate.setOnClickListener(v -> rotate());
-        Glass.Btn retry = Glass.button(this, "อ่านใหม่", Glass.FILL_STRONG, Glass.TEXT);
-        retry.setOnClickListener(v -> recognize());
-        add(column, pair(rotate, retry), 8);
-        Glass.Btn whole = Glass.button(this, "อ่านทั้งภาพ (ล้างกรอบ)", Glass.FILL_STRONG, Glass.TEXT);
-        whole.setOnClickListener(v -> {
-            preview.clearSelection();
-            recognize();
-        });
-        add(column, whole, 8);
+        screen = new Ui.Screen(this, "แปลภาพ", "อ่านข้อความจีนหรืออังกฤษในภาพแล้วแปลเป็นไทยบนเครื่อง ไม่ต้องให้สิทธิ์คลังภาพ", true);
+        notice = screen.notice;
+        Glass.Column column = screen.body;
 
         preview = new CropView();
         preview.setAdjustViewBounds(true);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        preview.setBackground(Glass.panel(this, 16, Glass.FILL));
+        preview.setBackground(Glass.panel(this, 14, Glass.PANEL));
         preview.setPadding(dp(6), dp(6), dp(6), dp(6));
+        preview.setMinimumHeight(dp(180));
         preview.setMaxHeight(dp(360));
-        preview.setContentDescription("ภาพที่จะแปล ลากนิ้วเพื่อเลือกเฉพาะบางส่วน");
-        add(column, preview, 14);
-        add(column, Glass.text(this, "ลากนิ้วบนภาพเพื่ออ่านเฉพาะบางส่วน", 12, Glass.TEXT3, false), 6);
+        preview.setContentDescription("ภาพที่จะแปล แตะค้างแล้วลากเพื่อเลือกเฉพาะบางส่วน");
+        add(column, preview, 16);
+        TextView hint = Glass.text(this, "แตะค้างแล้วลากบนภาพเพื่ออ่านเฉพาะบางส่วน", 12, Glass.TEXT3, false);
+        hint.setPadding(dp(16), 0, dp(16), 0);
+        add(column, hint, 8);
+
+        Ui.Group tools = new Ui.Group(this);
+        tools.row(IconView.UPDATE, "หมุนภาพ", "หมุนทีละหนึ่งในสี่รอบ").onTap(v -> rotate());
+        tools.row(IconView.TRANSLATE, "อ่านใหม่", "อ่านและแปลอีกครั้ง").onTap(v -> recognize());
+        tools.row(IconView.FRAME, "อ่านทั้งภาพ", "ล้างกรอบที่เลือกไว้").onTap(v -> {
+            preview.clearSelection();
+            recognize();
+        });
+        tools.row(IconView.COPY, "คัดลอกคำแปลทั้งหมด", null).onTap(v -> copyAll());
+        add(column, tools, 14);
+
+        Glass.Btn snap = Ui.secondary(this, "จับหน้าจอ");
+        snap.setOnClickListener(v -> askSnapshot());
+        Glass.Btn pick = Ui.primary(this, "เลือกภาพ");
+        pick.setOnClickListener(v -> pickImage());
+        screen.actions(snap, pick);
 
         status = Glass.text(this, "", 14, Glass.TEXT2, false);
+        status.setPadding(dp(16), 0, dp(16), 0);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(column, status, 12);
 
-        Glass.Btn copyAll = Glass.button(this, "คัดลอกคำแปลทั้งหมด", Glass.FILL_STRONG, Glass.TEXT);
-        copyAll.setOnClickListener(v -> copyAll());
-        add(column, copyAll, 10);
 
         results = new LinearLayout(this);
         results.setOrientation(LinearLayout.VERTICAL);
@@ -247,7 +237,7 @@ public final class ImageTranslateActivity extends Activity {
 
     private void load(Uri uri, String note) {
         final int ticket = ++generation;
-        status.setText("กำลังเปิดภาพ…");
+        status.setText("กำลังเปิดภาพ");
         results.removeAllViews();
         blocks.clear();
         worker.execute(() -> {
@@ -383,7 +373,7 @@ public final class ImageTranslateActivity extends Activity {
         blocks.clear();
         status.setText(blankImage(image)
                 ? "ภาพนี้เป็นสีดำเกือบทั้งหมด แอปต้นทางอาจป้องกันการจับภาพ"
-                : "กำลังอ่านข้อความในภาพ…");
+                : "กำลังอ่านข้อความในภาพ");
         final Bitmap whole = image;
         final Rect crop = preview.selection(whole.getWidth(), whole.getHeight());
         final Bitmap source;
@@ -393,7 +383,7 @@ public final class ImageTranslateActivity extends Activity {
             status.setText("ตัดภาพไม่สำเร็จ ลองเลือกกรอบใหม่");
             return;
         }
-        if (crop != null) status.setText("กำลังอ่านเฉพาะในกรอบ…");
+        if (crop != null) status.setText("กำลังอ่านเฉพาะในกรอบ");
         recognizer.process(InputImage.fromBitmap(source, 0))
                 .addOnCompleteListener(task -> {
                     if (source != whole) source.recycle();
@@ -437,12 +427,12 @@ public final class ImageTranslateActivity extends Activity {
             if (han) chinese++;
             String[] row = {original, han || latin ? "" : original};
             blocks.add(row);
-            TextView thai = addRow(i + 1, original, han || latin ? "กำลังแปล…" : "ไม่ใช่จีนหรืออังกฤษ แสดงตามต้นฉบับ");
+            TextView thai = addRow(i + 1, original, han || latin ? "กำลังแปล" : "ไม่ใช่จีนหรืออังกฤษ แสดงตามต้นฉบับ");
             if (han) translate(row, thai, ticket);
             else if (latin) translateEnglish(row, thai, ticket);
         }
-        status.setText("พบ " + found.size() + " ช่องข้อความ" + (chinese < found.size() ? " • จีน " + chinese + " ช่อง" : ""));
-        if (english != null && !englishReady) status.append(" • กำลังเตรียมโมเดลอังกฤษ→ไทย…");
+        status.setText("พบ " + found.size() + " ช่องข้อความ" + (chinese < found.size() ? " เป็นจีน " + chinese + " ช่อง" : ""));
+        if (english != null && !englishReady) status.append(" กำลังเตรียมโมเดลอังกฤษ");
     }
 
     /** At least one run of two Latin letters: worth sending to the English→Thai pack. */
@@ -458,7 +448,7 @@ public final class ImageTranslateActivity extends Activity {
                 if (closed) return;
                 englishReady = error == null;
                 englishFailed = !englishReady;
-                if (!englishReady) notice.show("เตรียมโมเดลอังกฤษ→ไทยไม่สำเร็จ ดาวน์โหลดภาษาอังกฤษในหน้าโมเดล");
+                if (!englishReady) notice.show("เตรียมโมเดลอังกฤษไม่สำเร็จ โหลดภาษาอังกฤษในแท็บโมเดล");
                 List<Runnable> waiting = new ArrayList<>(englishWaiting);
                 englishWaiting.clear();
                 for (Runnable r : waiting) r.run();
@@ -467,7 +457,7 @@ public final class ImageTranslateActivity extends Activity {
         Runnable go = () -> {
             if (closed || ticket != generation) return;
             if (!englishReady) {
-                target.setText("ยังไม่มีโมเดลอังกฤษ→ไทย ดาวน์โหลดภาษาอังกฤษในหน้าโมเดล");
+                target.setText("ยังไม่มีโมเดลอังกฤษ โหลดภาษาอังกฤษในแท็บโมเดล");
                 return;
             }
             english.translate(row[0].replace('\n', ' '), (thai, error) -> main.post(() -> {
@@ -487,7 +477,7 @@ public final class ImageTranslateActivity extends Activity {
 
     private void translate(String[] row, TextView target, int ticket) {
         if (!translatorReady || translator == null) {
-            target.setText("ยังเตรียมโมเดลจีน→ไทยไม่เสร็จ กด \"อ่านใหม่\" อีกครั้ง หรือดาวน์โหลดในหน้าโมเดล");
+            target.setText("ยังเตรียมโมเดลจีนไม่เสร็จ แตะอ่านใหม่อีกครั้ง หรือโหลดในแท็บโมเดล");
             return;
         }
         String source = row[0].replace('\n', ' ');
@@ -554,8 +544,8 @@ public final class ImageTranslateActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        card.setBackground(Glass.panel(this, 14, Glass.FILL));
-        card.addView(Glass.text(this, number + " • " + original, 14, Glass.TEXT3, false));
+        card.setBackground(Glass.panel(this, 12, Glass.PANEL));
+        card.addView(Glass.text(this, number + "  " + original, 14, Glass.TEXT3, false));
         TextView thai = Glass.text(this, thaiText, 17, Glass.TEXT, true);
         thai.setTextIsSelectable(true);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
@@ -597,7 +587,7 @@ public final class ImageTranslateActivity extends Activity {
         translator.prepare((unused, error) -> main.post(() -> {
             if (closed) return;
             translatorReady = error == null;
-            if (!translatorReady) notice.show("เตรียมโมเดลแปลไม่สำเร็จ ตรวจในหน้าโมเดลและโหมดแปล");
+            if (!translatorReady) notice.show("เตรียมโมเดลแปลไม่สำเร็จ ตรวจในแท็บโมเดล");
             else if (!blocks.isEmpty()) recognize();
         }));
     }
@@ -675,34 +665,55 @@ public final class ImageTranslateActivity extends Activity {
             return p;
         }
 
+        private boolean drawing;
+        private final Runnable hold = () -> {
+            // Held still long enough: the finger now draws a box and the page stops scrolling.
+            drawing = true;
+            getParent().requestDisallowInterceptTouchEvent(true);
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        };
+
+        /** A quick swipe scrolls the page. Touch and hold, then drag, to pick part of the picture. */
         @Override public boolean onTouchEvent(android.view.MotionEvent e) {
             if (getDrawable() == null || image == null) return false;
             switch (e.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
-                    getParent().requestDisallowInterceptTouchEvent(true);
                     downX = e.getX();
                     downY = e.getY();
+                    drawing = false;
+                    postDelayed(hold, 220);
                     return true;
                 case android.view.MotionEvent.ACTION_MOVE:
-                case android.view.MotionEvent.ACTION_UP: {
-                    float[] a = toPicture(downX, downY), b = toPicture(e.getX(), e.getY());
-                    RectF next = new RectF(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]));
-                    boolean big = Math.abs(e.getX() - downX) > dp(12) && Math.abs(e.getY() - downY) > dp(12);
-                    if (big) picked = next;
-                    invalidate();
-                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
-                        getParent().requestDisallowInterceptTouchEvent(false);
-                        if (big) recognize();
-                        performClick();
+                    if (!drawing) {
+                        if (Math.hypot(e.getX() - downX, e.getY() - downY) > dp(8)) removeCallbacks(hold);
+                        return true;
                     }
+                    pick(e, false);
                     return true;
-                }
+                case android.view.MotionEvent.ACTION_UP:
+                    removeCallbacks(hold);
+                    if (drawing) pick(e, true);
+                    else performClick();
+                    drawing = false;
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                    return true;
                 case android.view.MotionEvent.ACTION_CANCEL:
+                    removeCallbacks(hold);
+                    drawing = false;
                     getParent().requestDisallowInterceptTouchEvent(false);
                     return true;
                 default:
                     return false;
             }
+        }
+
+        private void pick(android.view.MotionEvent e, boolean end) {
+            float[] a = toPicture(downX, downY), b = toPicture(e.getX(), e.getY());
+            RectF next = new RectF(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]));
+            boolean big = Math.abs(e.getX() - downX) > dp(12) && Math.abs(e.getY() - downY) > dp(12);
+            if (big) picked = next;
+            invalidate();
+            if (end && big) recognize();
         }
 
         @Override public boolean performClick() {
@@ -723,5 +734,10 @@ public final class ImageTranslateActivity extends Activity {
             canvas.drawRect(shown.right, shown.top, w, shown.bottom, shade);
             canvas.drawRect(shown, line);
         }
+    }
+
+    @Override public void finish() {
+        super.finish();
+        Ui.popTransition(this);
     }
 }

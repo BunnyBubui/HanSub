@@ -123,7 +123,7 @@ public final class CaptureService extends Service {
             configure(size[0],size[1],true);
             active=true;
             th.hansub.live.Transcript.begin(SystemClock.elapsedRealtime());
-            status="กำลังจับภาพ • "+width+"×"+height;
+            status="กำลังจับภาพ "+width+"×"+height;
             if(intent.getBooleanExtra(EXTRA_PLACE_ON_SCREEN,false))openPlacer();
         }catch(RuntimeException e){status="เปิดจับภาพไม่ได้: "+e.getClass().getSimpleName();stopSelf();}
         return START_NOT_STICKY;
@@ -132,7 +132,7 @@ public final class CaptureService extends Service {
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,CaptureService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,CaptureActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("HanSub • กำลังจับภาพหน้าจอ").setContentText("เฉพาะพื้นที่ที่เลือก • OCR ภาษาจีน")
+            .setContentTitle("HanSub กำลังอ่านซับบนจอ").setContentText("อ่านเฉพาะพื้นที่ที่เลือก")
             .setContentIntent(open).setOngoing(true)
             .addAction(R.drawable.ic_notification,"ปรับกรอบ",PendingIntent.getService(this,3,new Intent(this,CaptureService.class).setAction(PLACE),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
             .addAction(R.drawable.ic_notification,"หยุด",stop).build();
@@ -202,7 +202,7 @@ public final class CaptureService extends Service {
                 store.save(profile,landscape,list);
                 synchronized(gate){if(!closing)loadRegions();}
                 placing=false;
-                showThai(landscape?"บันทึกกรอบแล้ว กำลังรอซับจีน…":"บันทึกกรอบแนวตั้งแล้ว กำลังรอซับจีน…");
+                showThai(landscape?"บันทึกกรอบแล้ว กำลังรอซับจีน":"บันทึกกรอบแนวตั้งแล้ว กำลังรอซับจีน");
             }
             @Override public void onCancelled(){placing=false;}
         });
@@ -237,7 +237,7 @@ public final class CaptureService extends Service {
                     }))) nextRegion=(i+1)%regions.size();
                 }
                 interval=changed?250:Math.min(900,interval+100);
-                status="จับภาพ "+width+"×"+height+" • ROI "+regions.size()+" • เฟรม "+frames+" • ROI ที่อัปเดต "+changes+(latestText.isEmpty()?"":" • OCR: "+latestText+(latestThai.isEmpty()?"":" • ไทย: "+latestThai));
+                status="จับภาพ "+width+"×"+height+" กรอบ "+regions.size()+" เฟรม "+frames+" อัปเดต "+changes+(latestText.isEmpty()?"":" OCR: "+latestText+(latestThai.isEmpty()?"":" ไทย: "+latestThai));
             }catch(RuntimeException e){
                 status="อ่านภาพไม่สำเร็จ: "+e.getClass().getSimpleName();
                 main.post(this::stopSelf);
@@ -269,7 +269,7 @@ public final class CaptureService extends Service {
         if(!android.provider.Settings.canDrawOverlays(this))return;
         subtitles=new SubtitleOverlay(this);
         if(!subtitles.openAtTop()){subtitles=null;return;}
-        subtitles.show("","กำลังรอซับจีนในพื้นที่ที่เลือก…");
+        subtitles.show("","กำลังรอซับจีนในพื้นที่ที่เลือก");
     }
     /** Thai only: showing the Chinese line on screen could be read back by OCR and loop. */
     private void showThai(String thai){

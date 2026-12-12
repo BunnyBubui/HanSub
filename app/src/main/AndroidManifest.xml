@@ -16,6 +16,9 @@
         <service android:name=".capture.CaptureService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <activity android:name=".ModelManagerActivity" android:exported="false"/>
         <activity android:name=".DiagnosticsActivity" android:exported="false"/>
+        <activity android:name=".SettingsActivity" android:exported="false"/>
+        <activity android:name=".CloudActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".AdvancedActivity" android:exported="false"/>
         <activity android:name=".ImageTranslateActivity" android:exported="true" android:launchMode="singleTop"
             android:label="แปลภาพด้วย HanSub">
             <intent-filter>

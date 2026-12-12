@@ -22,11 +22,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
 import th.hansub.live.Glass;
 import th.hansub.live.IconView;
+import th.hansub.live.Ui;
 
 /**
  * Screen-caption setup. Two ways to place the caption box: draw it here (on a plan, or on one real
@@ -47,10 +47,12 @@ public final class CaptureActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private CaptureProfiles profiles;
     private EditText profile;
-    private TextView status, regionLabel, modeVideo, modeApp, orientLand, orientPort;
+    private TextView status, regionLabel;
+    private Ui.Segmented modeSeg, orientSeg;
+    private Ui.Screen screen;
+    private boolean lockedOn;
     private LinearLayout videoPanel, appPanel, startButton;
     private Glass.Btn stopButton;
-    private Switch locked;
     private RoiView editor;
     private List<CaptureRegion> regions = new ArrayList<>();
     private int selected = 0;
@@ -58,7 +60,7 @@ public final class CaptureActivity extends Activity {
     private boolean loadedLandscape = true, onVideo;
     private final Runnable refresh = new Runnable() {
         public void run() {
-            if (status != null) status.setText(CaptureService.active ? "กำลังอ่านซับอยู่ • ปรับกรอบได้จากการแจ้งเตือน" : CaptureService.status);
+            if (status != null) status.setText(CaptureService.active ? "กำลังอ่านซับอยู่ ปรับกรอบได้จากการแจ้งเตือน" : th.hansub.live.DiagnosticsActivity.redact(CaptureService.status));
             if (stopButton != null) stopButton.setVisibility(CaptureService.active ? View.VISIBLE : View.GONE);
             main.postDelayed(this, 1000);
         }
@@ -70,65 +72,43 @@ public final class CaptureActivity extends Activity {
         profiles = new CaptureProfiles(this);
         onVideo = !IN_APP.equals(prefs().getString(MODE_KEY, ON_VIDEO));
 
-        FrameLayout host = new FrameLayout(this);
-        host.setBackground(Glass.page());
-        ScrollView page = new ScrollView(this);
-        page.setFillViewport(true);
-        page.setVerticalScrollBarEnabled(false);
-        Glass.Column root = new Glass.Column(this, 560);
-        root.setPadding(dp(18), dp(14), dp(18), dp(28));
-        page.addView(root, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
-        host.addView(page, new FrameLayout.LayoutParams(-1, -1));
-        setContentView(host);
-        Glass.fitSystemBars(page, null);
-
-        root.addView(header());
+        screen = new Ui.Screen(this, "แปลซับบนจอ", "อ่านซับจีนจากแอปที่ดูอยู่ แล้วขึ้นซับไทยลอยด้านบน", true);
+        Glass.Column root = screen.body;
         openUrl = getIntent().getStringExtra(EXTRA_OPEN_URL);
         if (openUrl != null) {
-            TextView link = note("วิดีโอที่แชร์มาจะเปิดใน YouTube หลังกดเริ่ม อย่าลืมเปิดคำบรรยาย (CC) ภาษาจีน");
-            link.setBackground(Glass.panel(this, 14, Glass.ACCENT_SOFT));
+            TextView link = note("วิดีโอที่แชร์มาจะเปิดใน YouTube หลังกดเริ่ม อย่าลืมเปิดคำบรรยายภาษาจีน");
+            link.setBackground(Glass.panel(this, 12, Glass.ACCENT_SOFT));
             link.setPadding(dp(14), dp(12), dp(14), dp(12));
             link.setTextColor(Glass.TEXT);
             add(root, link, 14);
         }
 
-        add(root, Glass.text(this, "วางกรอบซับอย่างไร", 15, Glass.TEXT, true), 18);
-        LinearLayout modes = new LinearLayout(this);
-        modeVideo = choice("บนวิดีโอจริง", v -> setMode(true));
-        modeApp = choice("ในแอปนี้", v -> setMode(false));
-        modes.addView(modeVideo, weight(0));
-        modes.addView(modeApp, weight(dp(8)));
-        add(root, modes, 8);
+        screen.section("วางกรอบที่ไหน");
+        modeSeg = new Ui.Segmented(this, new String[]{"บนวิดีโอจริง", "ในแอปนี้"}, onVideo ? 0 : 1);
+        modeSeg.onPick(i -> setMode(i == 0));
+        addSized(root, modeSeg, 44, 8);
 
-        videoPanel = vertical();
-        videoPanel.setPadding(dp(16), dp(16), dp(16), dp(16));
-        videoPanel.setBackground(Glass.panel(this, 18, Glass.PANEL));
-        videoPanel.addView(Glass.text(this, "วางกรอบตอนดูวิดีโอ (แนวนอน)", 16, Glass.TEXT, true));
+        videoPanel = Ui.card(this);
+        videoPanel.addView(Glass.text(this, "วางกรอบตอนดูวิดีโอแนวนอน", 16, Glass.TEXT, true));
         step(videoPanel, "1", "กดเริ่ม แล้วอนุญาตให้แชร์หน้าจอ");
-        step(videoPanel, "2", "เปิดวิดีโอ หมุนจอเป็นแนวนอน");
-        step(videoPanel, "3", "ลากกรอบให้ครอบซับจีน แล้วกด \"บันทึกและแปล\"");
-        TextView later = note("ปรับกรอบใหม่ได้ทุกเมื่อจากปุ่ม \"ปรับกรอบ\" ในการแจ้งเตือน");
-        add(videoPanel, later, 10);
+        step(videoPanel, "2", "เปิดวิดีโอ แล้วหมุนจอเป็นแนวนอน");
+        step(videoPanel, "3", "ลากกรอบให้ครอบซับจีน แล้วกดบันทึกและแปล");
+        add(videoPanel, note("ปรับกรอบใหม่ได้ทุกเมื่อจากปุ่มปรับกรอบในการแจ้งเตือน"), 12);
         add(root, videoPanel, 12);
 
         appPanel = vertical();
-        LinearLayout orient = new LinearLayout(this);
-        orientLand = choice("แนวนอน", v -> setOrientation(true));
-        orientPort = choice("แนวตั้ง", v -> setOrientation(false));
-        orient.addView(orientLand, weight(0));
-        orient.addView(orientPort, weight(dp(8)));
-        appPanel.addView(orient);
+        orientSeg = new Ui.Segmented(this, new String[]{"แนวนอน", "แนวตั้ง"}, loadedLandscape ? 0 : 1);
+        orientSeg.onPick(i -> setOrientation(i == 0));
+        addSized(appPanel, orientSeg, 44, 0);
         editor = new RoiView();
-        editor.setBackground(Glass.panel(this, 18, Glass.FILL_STRONG));
-        editor.setContentDescription("แผนผังหน้าจอ ลากเพื่อวาดกรอบซับ");
-        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, dp(300));
+        editor.setBackground(Glass.panel(this, 14, Glass.FILL_STRONG));
+        editor.setContentDescription("แผนผังหน้าจอ แตะค้างแล้วลากเพื่อวาดกรอบซับ");
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, dp(260));
         ep.topMargin = dp(10);
         appPanel.addView(editor, ep);
         regionLabel = Glass.text(this, "", 12, Glass.TEXT3, false);
-        add(appPanel, regionLabel, 6);
-        Glass.Btn frame = Glass.button(this, "ใช้ภาพหน้าจอจริงเป็นพื้นหลัง", Glass.FILL_STRONG, Glass.TEXT);
-        frame.setOnClickListener(v -> askFrame());
-        add(appPanel, frame, 8);
+        regionLabel.setPadding(dp(4), 0, dp(4), 0);
+        add(appPanel, regionLabel, 8);
         LinearLayout row = new LinearLayout(this);
         row.addView(small("กรอบถัดไป", v -> { selected = (selected + 1) % regions.size(); update(); }), weight(0));
         row.addView(small("เพิ่มกรอบ", v -> {
@@ -137,21 +117,22 @@ public final class CaptureActivity extends Activity {
         row.addView(small("ลบกรอบ", v -> {
             if (regions.size() > 1) { regions.remove(selected); selected = Math.min(selected, regions.size() - 1); update(); }
         }), weight(dp(8)));
-        add(appPanel, row, 8);
-        LinearLayout lockRow = switchRow("ล็อกกรอบ กันลากพลาด", false);
-        locked = (Switch) lockRow.getChildAt(1);
-        add(appPanel, lockRow, 6);
+        add(appPanel, row, 10);
+        Ui.Group appOptions = new Ui.Group(this);
+        appOptions.row(th.hansub.live.IconView.IMAGE, "ใช้ภาพหน้าจอจริงเป็นพื้นหลัง", "จับภาพหนึ่งครั้ง ไม่บันทึกภาพ").chevron()
+                .onTap(v -> askFrame());
+        appOptions.toggle("ล็อกกรอบ", "กันลากพลาดระหว่างเลื่อนหน้า", false, on -> lockedOn = on);
+        add(appPanel, appOptions, 12);
         add(root, appPanel, 12);
 
-        LinearLayout options = vertical();
-        options.setPadding(dp(16), dp(4), dp(12), dp(4));
-        options.setBackground(Glass.panel(this, 18, Glass.PANEL));
-        LinearLayout english = switchRow("ซับเป็นภาษาอังกฤษ (แปลอังกฤษ→ไทย)", "en".equals(prefs().getString("ocr_language", "zh")));
-        ((Switch) english.getChildAt(1)).setOnCheckedChangeListener((b, on) ->
-                prefs().edit().putString("ocr_language", on ? "en" : "zh").apply());
-        options.addView(english);
-        TextView nameLabel = Glass.text(this, "ชื่อโปรไฟล์ (แยกกรอบตามแอปหรือเกม)", 12, Glass.TEXT3, false);
-        add(options, nameLabel, 8);
+        screen.section("ตัวเลือก");
+        Ui.Group options = screen.group();
+        options.toggle("ซับเป็นภาษาอังกฤษ", "แปลอังกฤษเป็นไทยแทนจีน", "en".equals(prefs().getString("ocr_language", "zh")),
+                on -> prefs().edit().putString("ocr_language", on ? "en" : "zh").apply());
+        LinearLayout nameRow = vertical();
+        nameRow.setPadding(dp(16), dp(10), dp(16), dp(6));
+        nameRow.addView(Glass.text(this, "ชื่อโปรไฟล์", 16, Glass.TEXT, false));
+        nameRow.addView(Glass.text(this, "แยกกรอบตามแอปหรือเกม", 13, Glass.TEXT2, false));
         profile = new EditText(this);
         profile.setSingleLine(true);
         profile.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -160,23 +141,25 @@ public final class CaptureActivity extends Activity {
         profile.setHintTextColor(Glass.TEXT3);
         profile.setHint("Default");
         profile.setBackground(null);
-        profile.setPadding(0, dp(4), 0, dp(10));
+        profile.setPadding(0, dp(6), 0, dp(6));
         profile.setOnFocusChangeListener((v, has) -> { if (!has) load(); });
-        options.addView(profile);
-        add(root, options, 12);
+        nameRow.addView(profile);
+        options.add(nameRow);
+
+        status = Glass.text(this, "", 13, Glass.TEXT2, false);
+        status.setPadding(dp(16), 0, dp(16), 0);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(root, status, 14);
+        TextView privacy = note("อ่านเฉพาะพื้นที่ในกรอบ ไม่บันทึกภาพหน้าจอ และคำแปลขึ้นเป็นซับลอยด้านบนจอ");
+        privacy.setPadding(dp(16), 0, dp(16), 0);
+        add(root, privacy, 6);
 
         startButton = Glass.action(this, IconView.PLAY, "", Glass.ACCENT, Glass.ON_ACCENT);
         startButton.setOnClickListener(v -> startCapture());
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(58));
-        sp.topMargin = dp(16);
-        root.addView(startButton, sp);
-        stopButton = Glass.button(this, "หยุดอ่านซับ", Glass.FILL_STRONG, Glass.TEXT);
+        stopButton = Ui.secondary(this, "หยุดอ่านซับ");
         stopButton.setOnClickListener(v -> stopService(new Intent(this, CaptureService.class)));
-        add(root, stopButton, 10);
-        status = Glass.text(this, "", 12, Glass.TEXT3, false);
-        status.setGravity(Gravity.CENTER);
-        add(root, status, 10);
-        add(root, note("อ่านเฉพาะพื้นที่ในกรอบ • ไม่บันทึกภาพหน้าจอ • คำแปลขึ้นเป็นซับลอยด้านบนจอ"), 6);
+        stopButton.setVisibility(View.GONE);
+        screen.actions(stopButton, startButton);
 
         load();
         setMode(onVideo);
@@ -184,42 +167,6 @@ public final class CaptureActivity extends Activity {
     }
 
     // ---- small builders -----------------------------------------------------------------------
-
-    private View header() {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout back = new FrameLayout(this);
-        back.setBackground(Glass.panel(this, 12, Glass.FILL_STRONG));
-        back.setContentDescription("กลับ");
-        back.setClickable(true);
-        IconView arrow = new IconView(this, IconView.BACK);
-        arrow.setTint(Glass.TEXT);
-        back.addView(arrow, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-        back.setOnClickListener(v -> finish());
-        row.addView(back, new LinearLayout.LayoutParams(dp(46), dp(46)));
-        LinearLayout words = vertical();
-        words.addView(Glass.text(this, "แปลซับบนหน้าจอ", 21, Glass.TEXT, true));
-        words.addView(Glass.text(this, "อ่านซับจีนจากแอปที่ดูอยู่ แล้วขึ้นซับไทยลอย", 12, Glass.TEXT3, false));
-        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, -2, 1f);
-        wp.leftMargin = dp(12);
-        row.addView(words, wp);
-        return row;
-    }
-
-    private TextView choice(String label, View.OnClickListener click) {
-        TextView t = Glass.text(this, label, 14, Glass.TEXT, true);
-        t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(48));
-        t.setClickable(true);
-        t.setOnClickListener(click);
-        return t;
-    }
-
-    private void paintChoice(TextView t, boolean on) {
-        t.setTextColor(on ? Glass.ACCENT : Glass.TEXT2);
-        t.setBackground(Glass.panel(this, 14, on ? Glass.ACCENT_SOFT : Glass.FILL_STRONG));
-        t.setSelected(on);
-    }
 
     private Glass.Btn small(String label, View.OnClickListener click) {
         Glass.Btn b = Glass.button(this, label, Glass.FILL_STRONG, Glass.TEXT);
@@ -240,21 +187,6 @@ public final class CaptureActivity extends Activity {
         tp.leftMargin = dp(12);
         row.addView(Glass.text(this, text, 14, Glass.TEXT, false), tp);
         add(parent, row, 12);
-    }
-
-    private LinearLayout switchRow(String label, boolean on) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(52));
-        row.addView(Glass.text(this, label, 14, Glass.TEXT, false), new LinearLayout.LayoutParams(0, -2, 1f));
-        Switch s = new Switch(this);
-        s.setChecked(on);
-        s.setContentDescription(label);
-        int[][] states = {{android.R.attr.state_checked}, {}};
-        s.setThumbTintList(new ColorStateList(states, new int[]{Glass.ACCENT, Glass.mix(Glass.TEXT3, Glass.BG, 0.2f)}));
-        s.setTrackTintList(new ColorStateList(states, new int[]{Glass.alpha(Glass.ACCENT, 0x66), Glass.alpha(Glass.TEXT, 0x30)}));
-        row.addView(s);
-        return row;
     }
 
     private TextView note(String text) {
@@ -280,6 +212,17 @@ public final class CaptureActivity extends Activity {
         parent.addView(v, p);
     }
 
+    private void addSized(LinearLayout parent, View v, int heightDp, int topDp) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(heightDp));
+        p.topMargin = dp(topDp);
+        parent.addView(v, p);
+    }
+
+    @Override public void finish() {
+        super.finish();
+        Ui.popTransition(this);
+    }
+
     private int dp(float v) { return Glass.dp(this, v); }
 
     private SharedPreferences prefs() { return getSharedPreferences("hansub", MODE_PRIVATE); }
@@ -289,11 +232,10 @@ public final class CaptureActivity extends Activity {
     private void setMode(boolean video) {
         onVideo = video;
         prefs().edit().putString(MODE_KEY, video ? ON_VIDEO : IN_APP).apply();
-        paintChoice(modeVideo, video);
-        paintChoice(modeApp, !video);
+        if (modeSeg != null) modeSeg.select(video ? 0 : 1, true);
         videoPanel.setVisibility(video ? View.VISIBLE : View.GONE);
         appPanel.setVisibility(video ? View.GONE : View.VISIBLE);
-        Glass.setAction(startButton, IconView.PLAY, video ? "เริ่ม แล้ววางกรอบบนวิดีโอ" : "บันทึกกรอบและเริ่ม",
+        Glass.setAction(startButton, IconView.PLAY, video ? "เริ่มแล้ววางกรอบบนวิดีโอ" : "บันทึกกรอบและเริ่ม",
                 Glass.ACCENT, Glass.ON_ACCENT);
     }
 
@@ -313,14 +255,13 @@ public final class CaptureActivity extends Activity {
         loadedProfile = name();
         regions = profiles.load(loadedProfile, loadedLandscape);
         selected = 0;
-        paintChoice(orientLand, loadedLandscape);
-        paintChoice(orientPort, !loadedLandscape);
+        if (orientSeg != null) orientSeg.select(loadedLandscape ? 0 : 1, true);
         update();
     }
 
     private void update() {
-        regionLabel.setText("กรอบ " + (selected + 1) + "/" + regions.size() + " • " + (loadedLandscape ? "แนวนอน" : "แนวตั้ง")
-                + (background != null ? " • บนภาพจริง (ไม่บันทึกภาพ)" : " • ลากบนแผนผังเพื่อวาดกรอบ"));
+        regionLabel.setText("กรอบที่ " + (selected + 1) + " จาก " + regions.size() + " "
+                + (background != null ? "วางบนภาพจริง ภาพไม่ถูกบันทึก" : "แตะค้างแล้วลากเพื่อวาดกรอบ"));
         editor.invalidate();
     }
 
@@ -328,7 +269,7 @@ public final class CaptureActivity extends Activity {
         if (!name().equals(loadedProfile)) { load(); return; }
         profiles.save(loadedProfile, loadedLandscape, regions);
         profiles.select(loadedProfile);
-        if (tell) Toast.makeText(this, "บันทึกกรอบแล้ว", Toast.LENGTH_SHORT).show();
+        if (tell) screen.notice.show("บันทึกกรอบแล้ว");
     }
 
     @Override protected void onPause() {
@@ -356,8 +297,8 @@ public final class CaptureActivity extends Activity {
     // ---- capture --------------------------------------------------------------------------------
 
     private boolean busy() {
-        if (CaptureService.active || SnapshotService.active) { Toast.makeText(this, "หยุดรอบเดิมก่อน", Toast.LENGTH_SHORT).show(); return true; }
-        if (prefs().getBoolean("running", false)) { Toast.makeText(this, "หยุดโหมดไมโครโฟนก่อน", Toast.LENGTH_SHORT).show(); return true; }
+        if (CaptureService.active || SnapshotService.active) { screen.notice.show("หยุดรอบเดิมก่อน"); return true; }
+        if (prefs().getBoolean("running", false)) { screen.notice.show("หยุดการแปลเสียงก่อน"); return true; }
         return false;
     }
 
@@ -378,7 +319,7 @@ public final class CaptureActivity extends Activity {
         }
         if (busy()) return;
         if (onVideo && !Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "อนุญาต \"แสดงทับแอปอื่น\" ก่อน เพื่อวางกรอบบนวิดีโอ", Toast.LENGTH_LONG).show();
+            screen.notice.show("อนุญาตแสดงทับแอปอื่นก่อน เพื่อวางกรอบบนวิดีโอ");
             try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); }
             catch (RuntimeException ignored) { }
             return;
@@ -401,10 +342,10 @@ public final class CaptureActivity extends Activity {
                     .putExtra(SnapshotService.TARGET, SnapshotService.TARGET_ROI);
             try {
                 startForegroundService(f);
-                Toast.makeText(this, Settings.canDrawOverlays(this)
-                        ? "เปิดวิดีโอที่มีซับ แล้วกดปุ่ม \"จับภาพ\" ที่ลอยอยู่" : "จะจับภาพใน 5 วินาที เปิดวิดีโอที่มีซับได้เลย", Toast.LENGTH_LONG).show();
+                screen.notice.show(Settings.canDrawOverlays(this)
+                        ? "เปิดวิดีโอที่มีซับ แล้วกดปุ่มจับภาพที่ลอยอยู่" : "จะจับภาพใน 5 วินาที เปิดวิดีโอที่มีซับได้เลย");
                 main.postDelayed(() -> moveTaskToBack(true), 900);
-            } catch (RuntimeException e) { status.setText("เริ่มจับภาพไม่ได้: " + e.getClass().getSimpleName()); }
+            } catch (RuntimeException e) { status.setText("เริ่มจับภาพไม่ได้ " + e.getClass().getSimpleName()); }
             return;
         }
         if (request != REQUEST) return;
@@ -413,7 +354,7 @@ public final class CaptureActivity extends Activity {
                 .putExtra(CaptureService.CONSENT, data).putExtra(CaptureService.RESULT, result)
                 .putExtra(CaptureService.EXTRA_PLACE_ON_SCREEN, onVideo);
         try { startForegroundService(i); }
-        catch (RuntimeException e) { status.setText("เริ่มจับภาพไม่ได้: " + e.getClass().getSimpleName()); return; }
+        catch (RuntimeException e) { status.setText("เริ่มจับภาพไม่ได้ " + e.getClass().getSimpleName()); return; }
         if (openUrl != null) {
             String url = openUrl;
             openUrl = null;
@@ -450,7 +391,7 @@ public final class CaptureActivity extends Activity {
         boolean wide = next.getWidth() > next.getHeight();
         if (wide != loadedLandscape) { save(false); loadedLandscape = wide; }
         load();
-        status.setText("วางกรอบบนภาพจริงได้เลย • ภาพนี้อยู่ในหน่วยความจำเท่านั้น");
+        status.setText("วางกรอบบนภาพจริงได้เลย ภาพนี้อยู่ในหน่วยความจำเท่านั้น");
     }
 
     /** The plan of the screen: a real frame when there is one, boxes on top. Drag draws the selected box. */
@@ -505,25 +446,64 @@ public final class CaptureActivity extends Activity {
             return Math.max(0, Math.min(1000, Math.round((x - origin) * 1000 / size)));
         }
 
+        private boolean drawing, held;
+        private float downX, downY;
+        private final Runnable hold = () -> {
+            // Held still long enough: from now on the finger draws and the page stops scrolling.
+            held = true;
+            drawing = true;
+            getParent().requestDisallowInterceptTouchEvent(true);
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        };
+
+        /**
+         * A quick swipe scrolls the page as usual. Touch and hold for a moment, then drag, to draw the box.
+         * Without this the plan would swallow every swipe that starts on it.
+         */
         @Override public boolean onTouchEvent(MotionEvent e) {
-            if (locked.isChecked() || regions.isEmpty()) return false;
+            if (lockedOn || regions.isEmpty()) return false;
             bounds();
             if (w <= 0 || h <= 0) return false;
-            int x = norm(e.getX(), ox, w), y = norm(e.getY(), oy, h);
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) {
-                x0 = x; y0 = y;
-                getParent().requestDisallowInterceptTouchEvent(true);
+                downX = e.getX();
+                downY = e.getY();
+                x0 = norm(downX, ox, w);
+                y0 = norm(downY, oy, h);
+                drawing = false;
+                held = false;
+                postDelayed(hold, 220);
                 return true;
             }
-            if (a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_UP) {
-                int l = Math.min(x0, x), r = Math.max(x0, x), t = Math.min(y0, y), b = Math.max(y0, y);
-                if (r - l >= 20 && b - t >= 20) { regions.set(selected, new CaptureRegion(l, t, r, b)); update(); }
-                if (a == MotionEvent.ACTION_UP) { getParent().requestDisallowInterceptTouchEvent(false); performClick(); }
+            if (a == MotionEvent.ACTION_MOVE) {
+                if (!drawing) {
+                    if (Math.hypot(e.getX() - downX, e.getY() - downY) > dp(8)) removeCallbacks(hold);
+                    return true;
+                }
+                draw(e, false);
                 return true;
             }
-            if (a == MotionEvent.ACTION_CANCEL) { getParent().requestDisallowInterceptTouchEvent(false); return true; }
+            if (a == MotionEvent.ACTION_UP) {
+                removeCallbacks(hold);
+                if (drawing) draw(e, true);
+                else performClick();
+                drawing = false;
+                getParent().requestDisallowInterceptTouchEvent(false);
+                return true;
+            }
+            if (a == MotionEvent.ACTION_CANCEL) {
+                removeCallbacks(hold);
+                drawing = false;
+                getParent().requestDisallowInterceptTouchEvent(false);
+                return true;
+            }
             return false;
+        }
+
+        private void draw(MotionEvent e, boolean end) {
+            int x = norm(e.getX(), ox, w), y = norm(e.getY(), oy, h);
+            int l = Math.min(x0, x), r = Math.max(x0, x), t = Math.min(y0, y), b = Math.max(y0, y);
+            if (r - l >= 20 && b - t >= 20) { regions.set(selected, new CaptureRegion(l, t, r, b)); update(); }
         }
 
         @Override public boolean performClick() { super.performClick(); return true; }

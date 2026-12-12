@@ -61,19 +61,15 @@ final class Motion {
     /** Material-style decelerate and accelerate curves: quick to start, calm to settle. */
     static final PathInterpolator DECEL = new PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
     static final PathInterpolator ACCEL = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
+    /** The curve iOS uses for sheets and pages leaving: slow start, quick finish. */
+    static final PathInterpolator EXIT = new PathInterpolator(0.32f, 0f, 0.67f, 0f);
 
     /**
-     * Press feedback: the system ripple drawn on the render thread, plus a small, short press-in.
-     * No per-frame drawing on the main thread, so it stays smooth while the page scrolls.
+     * Press feedback in the Apple way: the view sinks a little under the finger and springs back when it lifts.
+     * Only scale changes, drawn by the render thread, so it stays smooth while a page scrolls.
      * Never consumes the touch, so clicks and scrolling keep working.
      */
     static void touchable(View view) {
-        float radius = view.getBackground() instanceof Glass.Panel ? ((Glass.Panel) view.getBackground()).getRadius() : 0f;
-        android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
-        mask.setColor(0xffffffff);
-        mask.setCornerRadius(radius);
-        view.setForeground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Glass.alpha(Glass.TEXT, Glass.LIGHT ? 0x14 : 0x1c)), null, mask));
         final float slop = 10 * view.getResources().getDisplayMetrics().density;
         final float[] state = new float[3];
         view.setOnTouchListener((v, e) -> {
@@ -84,7 +80,7 @@ final class Motion {
                     state[0] = e.getRawX();
                     state[1] = e.getRawY();
                     state[2] = 1f;
-                    if (!reduced) v.animate().scaleX(0.975f).scaleY(0.975f).setInterpolator(DECEL).setDuration(90).start();
+                    if (!reduced) v.animate().scaleX(0.96f).scaleY(0.96f).setInterpolator(EASE).setDuration(120).start();
                     break;
                 case MotionEvent.ACTION_MOVE:
                     if (state[2] == 1f && Math.hypot(e.getRawX() - state[0], e.getRawY() - state[1]) > slop) release(v, state);
@@ -109,11 +105,78 @@ final class Motion {
     private static void release(View v, float[] state) {
         if (state[2] != 1f) return;
         state[2] = 0f;
-        v.animate().scaleX(1f).scaleY(1f).setInterpolator(DECEL)
-                .setDuration(reduced(v.getContext()) ? 0 : 180).start();
+        v.animate().scaleX(1f).scaleY(1f).setInterpolator(SPRING)
+                .setDuration(reduced(v.getContext()) ? 0 : 460).start();
     }
 
-    /** Entrance of one block: a short fade and rise, drawn from a hardware layer. */
+    /**
+     * Press feedback for a list row, like a table cell on iOS: a grey wash appears under the finger after a short
+     * moment (so it does not flash while the list scrolls) and fades out when the finger lifts.
+     */
+    static void highlight(View view, int color) {
+        final android.graphics.drawable.ColorDrawable wash = new android.graphics.drawable.ColorDrawable(color);
+        wash.setAlpha(0);
+        view.setForeground(wash);
+        final float slop = 10 * view.getResources().getDisplayMetrics().density;
+        final float[] state = new float[3];
+        final ValueAnimator[] fade = new ValueAnimator[1];
+        final Runnable on = () -> {
+            if (fade[0] != null) fade[0].cancel();
+            wash.setAlpha(255);
+        };
+        view.setOnTouchListener((v, e) -> {
+            if (!v.isEnabled()) return false;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    state[0] = e.getRawX();
+                    state[1] = e.getRawY();
+                    state[2] = 1f;
+                    v.postDelayed(on, 70);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (state[2] == 1f && Math.hypot(e.getRawX() - state[0], e.getRawY() - state[1]) > slop) {
+                        state[2] = 0f;
+                        v.removeCallbacks(on);
+                        fadeOut(wash, fade, v);
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (state[2] == 1f) {
+                        v.removeCallbacks(on);
+                        wash.setAlpha(255);
+                        TapPoint.record(e);
+                        tick(v);
+                    }
+                    state[2] = 0f;
+                    fadeOut(wash, fade, v);
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    state[2] = 0f;
+                    v.removeCallbacks(on);
+                    fadeOut(wash, fade, v);
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
+    }
+
+    private static void fadeOut(android.graphics.drawable.ColorDrawable wash, ValueAnimator[] fade, View v) {
+        if (fade[0] != null) fade[0].cancel();
+        if (reduced(v.getContext()) || wash.getAlpha() == 0) {
+            wash.setAlpha(0);
+            return;
+        }
+        ValueAnimator a = ValueAnimator.ofInt(wash.getAlpha(), 0);
+        a.setDuration(320);
+        a.setInterpolator(EASE);
+        a.addUpdateListener(an -> wash.setAlpha((int) an.getAnimatedValue()));
+        fade[0] = a;
+        a.start();
+    }
+
+    /** Entrance of one block: it fades in while it rises into place, on the soft curve Apple uses for content. */
     static void rise(View v, long delay, float dist, long ms) {
         if (reduced(v.getContext())) {
             v.setAlpha(1f);
@@ -121,17 +184,17 @@ final class Motion {
             return;
         }
         v.setAlpha(0f);
-        v.setTranslationY(dist * 0.6f);
-        v.animate().alpha(1f).translationY(0f).setStartDelay(Math.min(delay, 40L + delay / 3))
-                .setDuration(Math.min(ms, 300L)).setInterpolator(DECEL).withLayer().start();
+        v.setTranslationY(dist);
+        v.animate().alpha(1f).translationY(0f).setStartDelay(Math.min(delay, 260L))
+                .setDuration(ms).setInterpolator(SOFT).withLayer().start();
     }
 
-    /** A small settle when a label or button changes state. No overshoot. */
+    /** A small spring when a label or button changes state. */
     static void pop(View v) {
         if (reduced(v.getContext())) return;
-        v.setScaleX(0.94f);
-        v.setScaleY(0.94f);
-        v.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(DECEL).start();
+        v.setScaleX(0.88f);
+        v.setScaleY(0.88f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(SPRING).start();
     }
 
     /** Shows a card or sheet: it fades in and slides up a little. The pivot is kept for the scale. */

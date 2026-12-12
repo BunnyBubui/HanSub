@@ -49,7 +49,9 @@ public final class Glass {
     public static int ACCENT, BG, PANEL, TEXT;
     /** Colours worked out from the four above. */
     public static int ACCENT_HI, ACCENT_LO, ON_ACCENT, ACCENT_SOFT, TEXT2, TEXT3, FILL, FILL_STRONG, FILL_POP,
-            BG_TOP, BG_DEEP, TINT_TOP, TINT_BOTTOM, GOOD, WARN, LINE;
+            BG_TOP, BG_DEEP, TINT_TOP, TINT_BOTTOM, GOOD, WARN, LINE,
+            /** Accent for small text and icons: darker than ACCENT on the light theme, so it stays readable. */
+            ACCENT_INK;
     private static final int RIM_ALPHA = 36;
 
     static { set(false); }
@@ -72,8 +74,9 @@ public final class Glass {
         BG_DEEP = BG;
         TINT_TOP = PANEL;
         TINT_BOTTOM = PANEL;
-        GOOD = light ? 0xff2f8a5b : 0xff7fd3a1;
-        WARN = light ? 0xffb4602a : 0xfff0b27f;
+        GOOD = light ? 0xff1f7a4d : 0xff7fd3a1;
+        ACCENT_INK = light ? 0xffb03e2d : ACCENT;
+        WARN = light ? 0xffa0521f : 0xfff0b27f;
         LINE = light ? alpha(BLACK, 0x12) : alpha(WHITE, 0x12);
     }
 

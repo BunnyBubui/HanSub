@@ -100,6 +100,11 @@ final class UpdateChecker {
     }
 
     /** Runs the check on a background thread and calls back on the main thread. */
+    /** Only the preview app updates itself from GitHub; a release build has its own channel. */
+    static boolean enabled(Context c) {
+        return "th.hansub.live".equals(c.getApplicationContext().getPackageName());
+    }
+
     static void check(Context context, Callback callback) {
         final Context app = context.getApplicationContext();
         final Handler main = new Handler(Looper.getMainLooper());

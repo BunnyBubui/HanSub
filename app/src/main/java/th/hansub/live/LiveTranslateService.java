@@ -151,7 +151,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
         remoteUrl=getSharedPreferences("hansub",MODE_PRIVATE).getString("proxy_url","");
         clientToken=th.hansub.live.security.CredentialStore.read(this);
         if (ModelCatalog.isCloud(mode)) contextual=new RemoteContextTranslator();
-        caption("中文 → ไทย","กำลังเตรียมโมเดล…");
+        caption("HanSub","กำลังเตรียมโมเดล");
         prepareTranslation();
         return START_NOT_STICKY;
     }
@@ -163,8 +163,8 @@ public class LiveTranslateService extends Service implements RecognitionListener
                 .setAction(ACTION_STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this,CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("HanSub Live • กำลังฟังเสียงจีน")
-                .setContentText("ใช้ไมโครโฟน • แตะเพื่อเปิดแอป")
+                .setContentTitle("HanSub กำลังฟังเสียงจีน")
+                .setContentText("แตะเพื่อเปิดแอป")
                 .setContentIntent(open)
                 .addAction(R.drawable.ic_notification,"หยุด",stop)
                 .setOngoing(true).setCategory(Notification.CATEGORY_SERVICE).build();
@@ -197,7 +197,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
 
     private void modelFailed(Exception error) {
         if (!running) return;
-        caption("MODEL ERROR","โมเดลแปลภาษาไม่พร้อม โปรดดาวน์โหลดใน Model Manager");
+        caption("HanSub","โมเดลแปลภาษาไม่พร้อม โหลดได้ในแท็บโมเดล");
         main.postDelayed(this::stopSelf,4500);
     }
 
@@ -205,15 +205,15 @@ public class LiveTranslateService extends Service implements RecognitionListener
         if (!running) return;
         modelsReady=true;
         startLocalTranslator();
-        caption("中文 → ไทย",ModelCatalog.PIVOT.equals(mode)
-                ?"กำลังฟัง (โหมด Pivot)…":ModelCatalog.isCloud(mode)
-                ?"กำลังฟัง (Cloud + ML Kit fallback)…":"กำลังฟัง (โหมด Fast)…");
+        caption("HanSub",ModelCatalog.PIVOT.equals(mode)
+                ?"กำลังฟัง แปลผ่านภาษาอังกฤษ":ModelCatalog.isCloud(mode)
+                ?"กำลังฟัง แปลด้วยคลาวด์":"กำลังฟัง");
         if ("local".equals(getSharedPreferences("hansub",MODE_PRIVATE).getString("asr_engine","local"))) {
             if (LocalModels.activeReady(this)) {
                 startLocalEngine();
                 return;
             }
-            caption("中文 → ไทย","ยังไม่ได้ดาวน์โหลดโมเดลถอดเสียงในเครื่อง ใช้ระบบ Android ชั่วคราว");
+            caption("HanSub","ยังไม่ได้โหลดโมเดลถอดเสียง ใช้ตัวรู้จำเสียงของ Android ชั่วคราว");
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             failure("ไม่พบบริการรู้จำเสียงในอุปกรณ์");return;
@@ -238,7 +238,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
     }
 
     private void failure(String message) {
-        caption("SPEECH ERROR",message);
+        caption("HanSub",message);
         main.postDelayed(this::stopSelf,5500);
     }
 
@@ -294,7 +294,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
      * Nothing here touches Android's speech service, so there is no audio focus and no restarts.
      */
     private void startLocalEngine() {
-        caption("中文 → ไทย","กำลังโหลดโมเดลถอดเสียงในเครื่อง…");
+        caption("HanSub","กำลังโหลดโมเดลถอดเสียง");
         new Thread(()->{
             LocalAsr asr;
             try {
@@ -306,7 +306,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
                 });
             } catch (Throwable error) {
                 main.post(()->failure("โหลดโมเดลถอดเสียงไม่ได้: "+error.getClass().getSimpleName()
-                        +" ลองลบแล้วดาวน์โหลดใหม่ใน Model Manager"));
+                        +" ลองลบแล้วโหลดใหม่ในแท็บโมเดล"));
                 return;
             }
             main.post(()->{
@@ -315,8 +315,8 @@ public class LiveTranslateService extends Service implements RecognitionListener
                 if (!openCapture()) {failure("เปิดไมค์หรือจับเสียงไม่ได้");return;}
                 feeder.setListener(asr);
                 asr.start();
-                caption("中文 → ไทย",feeder.isPlayback()
-                        ?"กำลังฟังเสียงจากแอปที่เล่นอยู่…":"กำลังฟังจากไมค์ (เปิดลำโพงไว้)…");
+                caption("HanSub",feeder.isPlayback()
+                        ?"กำลังฟังเสียงในเครื่อง":"กำลังฟังจากไมโครโฟน เปิดลำโพงไว้");
                 startStats();
             });
         },"hansub-asr-load").start();
@@ -542,10 +542,10 @@ public class LiveTranslateService extends Service implements RecognitionListener
                 int bars=Math.round((float)Math.sqrt(asr.level)*5f);
                 StringBuilder meter=new StringBuilder();
                 for (int i=0;i<5;i++) meter.append(i<bars?'\u25AE':'\u25AF');
-                String behind=asr.backlog>1?String.format(java.util.Locale.US," · ค้าง %.1fs",asr.backlog*0.2f):"";
-                String better=mt!=null?" · Hy-MT2 "+lastMtMs+"ms":mtNote.isEmpty()?"":" · "+mtNote;
-                statsView.setText("เสียง "+meter+" · ถอด "+asr.engineName()+" "+asr.lastDecodeMs+"ms · ร่าง "+lastTranslateMs+"ms"+better
-                        +" · ช้า "+String.format(java.util.Locale.US,"%.1f",asr.lagMs/1000f)+"s"+behind);
+                String behind=asr.backlog>1?String.format(java.util.Locale.US,"  ค้าง %.1fs",asr.backlog*0.2f):"";
+                String better=mt!=null?"  Hy-MT2 "+lastMtMs+"ms":mtNote.isEmpty()?"":"  "+mtNote;
+                statsView.setText("เสียง "+meter+"  ถอด "+asr.engineName()+" "+asr.lastDecodeMs+"ms  ร่าง "+lastTranslateMs+"ms"+better
+                        +"  ช้า "+String.format(java.util.Locale.US,"%.1f",asr.lagMs/1000f)+"s"+behind);
                 main.postDelayed(this,500);
             }
         });
@@ -561,7 +561,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
                 return true;
             }
             releaseProjection();
-            caption("MIC","จับเสียงจากแอปอื่นไม่ได้ ใช้ไมค์แทน");
+            caption("HanSub","จับเสียงจากแอปอื่นไม่ได้ ใช้ไมโครโฟนแทน");
         }
         MicFeeder candidate=new MicFeeder();
         if (candidate.startMic()) {
@@ -576,7 +576,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
         if (Build.VERSION.SDK_INT<33) return;
         String path=getSharedPreferences("hansub",MODE_PRIVATE).getString("audio_path","own");
         if ("system".equals(path) && projection==null) return;
-        if (!openCapture()) caption("MIC","เปิดไมค์เองไม่ได้ ใช้ไมค์ระบบแทน (วิดีโออาจหยุดชั่วคราว)");
+        if (!openCapture()) caption("HanSub","เปิดไมโครโฟนของแอปไม่ได้ ใช้ไมโครโฟนของระบบแทน วิดีโออาจหยุดชั่วคราว");
     }
 
     /** Takes the screen-capture consent the person gave in the app and keeps it while we listen. */
@@ -636,7 +636,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
         feeder=null;
         releaseProjection();
         closeSessionSound();
-        caption("MIC",reason+" ใช้ไมค์ระบบแทน (วิดีโออาจหยุดชั่วคราว)");
+        caption("HanSub",reason+" ใช้ไมโครโฟนของระบบแทน วิดีโออาจหยุดชั่วคราว");
     }
 
     private void closeSessionSound() {
@@ -780,7 +780,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
             return;
         }
         if (code==SpeechRecognizer.ERROR_NETWORK || code==SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
-            caption("NETWORK","บริการรู้จำเสียงเชื่อมต่อไม่ได้ กำลังลองใหม่…");
+            caption("HanSub","บริการรู้จำเสียงเชื่อมต่อไม่ได้ กำลังลองใหม่");
         }
         if ((code==SpeechRecognizer.ERROR_RECOGNIZER_BUSY || code==SpeechRecognizer.ERROR_CLIENT)
                 && recognizer!=null) {
