@@ -36,7 +36,9 @@ import java.util.List;
  * The app opens with Lumora's film-bar entrance; the permission sheet grows out of the spot that was tapped.
  */
 public class MainActivity extends Activity {
-    private static final int REQUEST_MIC = 102, REQUEST_NOTIFY = 103, REQUEST_PROJECTION = 104;
+    private static final int REQUEST_MIC = 102, REQUEST_NOTIFY = 103, REQUEST_PROJECTION = 104, REQUEST_EXPORT = 105;
+    private TextView exportNote;
+    private String pendingExport;
     private static final int KIND_MIC = 0, KIND_OVERLAY = 1, KIND_NOTIFY = 2;
     private static boolean checkedForUpdate;
 
@@ -115,6 +117,8 @@ public class MainActivity extends Activity {
         View.OnClickListener openDiag = v -> {
             try { startActivity(new Intent(this, DiagnosticsActivity.class)); } catch (RuntimeException ignored) { }
         };
+        exportNote = Glass.text(this, "", 12, Glass.TEXT3, false);
+        View.OnClickListener openExport = v -> openExport();
         TextView footer = Glass.text(this,
                 "รับเสียงจากไมค์หรือจากแอปที่เล่นอยู่ เลือกได้ในหน้าโมเดลและโหมดแปล\n"
                 + "ดาวน์โหลดโมเดลจีน+ไทยล่วงหน้าเพื่อให้เริ่มแปลได้เร็ว\n"
@@ -131,6 +135,7 @@ public class MainActivity extends Activity {
             addTo(right, wideTile(IconView.IMAGE, "แปลภาพ", imageNote, null, openImage), 12);
             addTo(right, wideTile(IconView.SHIELD, "สิทธิ์การใช้งาน", permNote, permBadge, openPerms), 12);
             addTo(right, wideTile(IconView.UPDATE, "ตรวจอัปเดตแอป", updateNote, updateBadge, checkUpdate), 12);
+            addTo(right, wideTile(IconView.TRANSLATE, "ส่งออกซับ", exportNote, null, openExport), 12);
             addTo(right, wideTile(IconView.CHECK, "ตรวจสอบระบบ", diagNote, null, openDiag), 12);
             addTo(right, footer, 18);
             LinearLayout both = new LinearLayout(this);
@@ -163,6 +168,7 @@ public class MainActivity extends Activity {
             tools.addView(squareTile(IconView.IMAGE, "แปลภาพ", imageNote, null, openImage), tb);
             addTo(column, tools, 12);
             addTo(column, wideTile(IconView.UPDATE, "ตรวจอัปเดตแอป", updateNote, updateBadge, checkUpdate), 12);
+            addTo(column, wideTile(IconView.TRANSLATE, "ส่งออกซับ", exportNote, null, openExport), 12);
             addTo(column, wideTile(IconView.CHECK, "ตรวจสอบระบบ", diagNote, null, openDiag), 12);
             addTo(column, footer, 18);
             blocks.add(header);
@@ -171,6 +177,7 @@ public class MainActivity extends Activity {
             blocks.add(children(column).get(3));
             blocks.add(children(column).get(4));
             blocks.add(children(column).get(5));
+            blocks.add(children(column).get(6));
             blocks.add(footer);
         }
         buildSheet();
@@ -569,8 +576,82 @@ public class MainActivity extends Activity {
         return "Fast";
     }
 
+    private void refreshExport() {
+        if (exportNote == null) return;
+        int n = Transcript.size();
+        exportNote.setText(n == 0 ? "ยังไม่มีข้อความ • เก็บในหน่วยความจำระหว่างแปลเท่านั้น"
+                : n + " บรรทัด • SRT, VTT หรือ TXT • จะหายเมื่อเริ่มรอบใหม่");
+    }
+
+    /** Export the lines of this session. Nothing leaves memory unless the person picks a format here. */
+    private void openExport() {
+        final List<Transcript.Line> lines = Transcript.snapshot();
+        if (lines.isEmpty()) {
+            notice.show("ยังไม่มีข้อความที่แปล เริ่มแปลก่อน แล้วกลับมาส่งออก");
+            return;
+        }
+        String[] items = {"SRT ซับไทย (ใช้กับวิดีโอ)", "SRT จีน + ไทย", "VTT ซับไทย (เว็บ)", "TXT จีน + ไทย",
+                "คัดลอกข้อความทั้งหมด", "ล้างข้อความ"};
+        new android.app.AlertDialog.Builder(this, Glass.LIGHT
+                ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("ส่งออกซับ " + lines.size() + " บรรทัด")
+                .setItems(items, (d, which) -> {
+                    String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.ROOT).format(new java.util.Date());
+                    switch (which) {
+                        case 0: saveExport(Transcript.srt(lines, false), "hansub-" + stamp + ".srt", "application/x-subrip"); break;
+                        case 1: saveExport(Transcript.srt(lines, true), "hansub-" + stamp + "-zh-th.srt", "application/x-subrip"); break;
+                        case 2: saveExport(Transcript.vtt(lines, false), "hansub-" + stamp + ".vtt", "text/vtt"); break;
+                        case 3: saveExport(Transcript.txt(lines, true), "hansub-" + stamp + ".txt", "text/plain"); break;
+                        case 4: {
+                            android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+                            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("HanSub", Transcript.txt(lines, true)));
+                            notice.show("คัดลอกแล้ว " + lines.size() + " บรรทัด");
+                            break;
+                        }
+                        default:
+                            Transcript.clear();
+                            refreshExport();
+                            notice.show("ล้างข้อความแล้ว");
+                            break;
+                    }
+                })
+                .setNegativeButton("ยกเลิก", null)
+                .show();
+    }
+
+    private void saveExport(String content, String name, String mime) {
+        pendingExport = content;
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mime).putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(i, REQUEST_EXPORT);
+        } catch (RuntimeException e) {
+            pendingExport = null;
+            notice.show("เปิดหน้าบันทึกไฟล์ไม่ได้ ใช้ \"คัดลอกข้อความ\" แทนได้");
+        }
+    }
+
+    private void writeExport(Uri uri) {
+        String content = pendingExport;
+        pendingExport = null;
+        if (uri == null || content == null) return;
+        new Thread(() -> {
+            boolean ok;
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new java.io.IOException("no stream");
+                out.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                ok = true;
+            } catch (Exception e) {
+                ok = false;
+            }
+            final boolean done = ok;
+            handler.post(() -> notice.show(done ? "บันทึกไฟล์ซับแล้ว" : "บันทึกไฟล์ไม่ได้"));
+        }, "hansub-export").start();
+    }
+
     private void refresh() {
         if (status == null) return;
+        refreshExport();
         boolean active = isRunning();
         status.setText(active ? "กำลังฟังและแปลบทพูด" : "พร้อมเริ่มแปล");
         statusDot.setBackground(Glass.oval(active ? Glass.ACCENT : Glass.TEXT3));
@@ -680,6 +761,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_EXPORT) {
+            if (resultCode == RESULT_OK && data != null) writeExport(data.getData());
+            else pendingExport = null;
+            return;
+        }
         if (requestCode != REQUEST_PROJECTION) return;
         if (resultCode == RESULT_OK && data != null) {
             projectionCode = resultCode;
@@ -787,6 +873,7 @@ public class MainActivity extends Activity {
         super.onResume();
         // Back from the Settings page or a permission dialog: pick up what changed, and go on if a start was waiting.
         onPermissionsChanged();
+        refreshExport();
     }
 
     @Override protected void onStop() {

@@ -155,7 +155,7 @@ final class LocalModels {
                     if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("สร้างโฟลเดอร์ไม่ได้");
                     File target = new File(dir, f[0]);
                     long min = Long.parseLong(f[2]);
-                    if (target.isFile() && target.length() >= min) continue;
+                    if (target.isFile() && ModelHash.sizeMatches(f[1], target.length())) continue;
                     fetch(f[1], target, min);
                 }
                 state = DONE;
@@ -217,6 +217,7 @@ final class LocalModels {
             part.delete();
             throw new IOException("ไฟล์ " + target.getName() + " ไม่ครบ");
         }
+        ModelHash.verify(address, part);
         if (target.exists()) target.delete();
         if (!part.renameTo(target)) throw new IOException("บันทึกไฟล์ไม่ได้");
     }

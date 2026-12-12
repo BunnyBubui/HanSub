@@ -77,6 +77,7 @@ public final class CaptureService extends Service {
     private String pendingText;
     /** True while the user draws the box on screen: frames are skipped so the box is never read. */
     private volatile boolean placing;
+    private int transcriptSeq;
     private RoiPlacer placer;
 
     private final MediaProjection.Callback callback=new MediaProjection.Callback(){
@@ -121,6 +122,7 @@ public final class CaptureService extends Service {
             setupTranslation();
             configure(size[0],size[1],true);
             active=true;
+            th.hansub.live.Transcript.begin(SystemClock.elapsedRealtime());
             status="กำลังจับภาพ • "+width+"×"+height;
             if(intent.getBooleanExtra(EXTRA_PLACE_ON_SCREEN,false))openPlacer();
         }catch(RuntimeException e){status="เปิดจับภาพไม่ได้: "+e.getClass().getSimpleName();stopSelf();}
@@ -281,14 +283,17 @@ public final class CaptureService extends Service {
         if(!translationReady){pendingText=text;pendingRegion=region;return;}
         final String source=text;
         final SegmentCoordinator.Ticket ticket=segments.issue(true);
+        final String lineKey="o"+(++transcriptSeq);
         DialogueContext context=contexts[region];
         List<String> history=context.previous();context.record(source);
         translator.translate(source,(thai,error)->{
-            if(!closing && segments.acceptLocal(ticket) && error==null && thai!=null){latestThai=thai;showThai(thai);}
+            if(!closing && segments.acceptLocal(ticket) && error==null && thai!=null){latestThai=thai;showThai(thai);
+                th.hansub.live.Transcript.put(lineKey,source,thai,SystemClock.elapsedRealtime());}
         });
         if(remote!=null && endpoint.startsWith("https://") && token!=null && !token.trim().isEmpty()){
             remote.translate(endpoint,token,mode,source,history,context.glossary(),(thai,error)->{
-                if(!closing && thai!=null && segments.acceptCloud(ticket)){latestThai=thai;showThai(thai);}
+                if(!closing && thai!=null && segments.acceptCloud(ticket)){latestThai=thai;showThai(thai);
+                    th.hansub.live.Transcript.put(lineKey,source,thai,SystemClock.elapsedRealtime());}
             });
         }
     }

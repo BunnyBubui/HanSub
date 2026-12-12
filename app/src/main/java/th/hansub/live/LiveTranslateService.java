@@ -141,6 +141,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
             stopSelf();return START_NOT_STICKY;
         }
         running=true;
+        Transcript.begin(SystemClock.elapsedRealtime());
         getSharedPreferences("hansub",MODE_PRIVATE).edit().putBoolean("running",true).apply();
         createOverlay();
         if (overlay==null) {stopSelf();return START_NOT_STICKY;}
@@ -395,7 +396,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
                 if (--left[0]>0) return;
                 lastTranslateMs=SystemClock.elapsedRealtime()-startedAt;
                 TranslationStats.record(this,localMode,lastTranslateMs);
-                readyBatches.put(seq,new Object[]{thai,owners,seq});
+                readyBatches.put(seq,new Object[]{thai,owners,seq,lines});
                 flushBatches();
             }));
         }
@@ -453,6 +454,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
         String line=SubText.fixLeftovers(thai,SubText::pinyin);
         if (line.isEmpty()) return;
         lastMtMs=mt==null?0:mt.lastMs;
+        Transcript.update("m"+key,line);
         int at=shownKeys.indexOf(key);
         if (at>=0) {
             shownLines.set(at,line);
@@ -470,12 +472,14 @@ public class LiveTranslateService extends Service implements RecognitionListener
             String[] thai=(String[])batch[0];
             List<Integer> owners=(List<Integer>)batch[1];
             int seq=(Integer)batch[2];
+            List<String> sources=batch.length>3?(List<String>)batch[3]:null;
             for (int i=0;i<thai.length;i++) {
                 int key=(seq<<8)|Math.min(i,255);
                 String better=mtResults.remove(key);
                 String line=better!=null?better:SubText.fixLeftovers(thai[i],SubText::pinyin);
                 if (line.isEmpty()) continue;
                 shownLines.add(line);
+                Transcript.put("m"+key,sources!=null && i<sources.size()?sources.get(i):"",line,SystemClock.elapsedRealtime());
                 shownOwners.add(owners.get(i));
                 shownKeys.add(key);
                 changed=true;
@@ -730,8 +734,10 @@ public class LiveTranslateService extends Service implements RecognitionListener
         if (cloudAppliedTicket==ticket && ModelCatalog.FAST.equals(effectiveMode)) return;
         lastTranslateMs=SystemClock.elapsedRealtime()-startedAt;
         // ML Kit leaves words it does not know (often names) in Chinese. Show them as pinyin instead.
-        captionTh(SubText.fixLeftovers(thai,SubText::pinyin));
+        String shown=SubText.fixLeftovers(thai,SubText::pinyin);
+        captionTh(shown);
         if (finalResult) {
+            Transcript.put("t"+ticket,chinese,shown,SystemClock.elapsedRealtime());
             TranslationStats.record(this,effectiveMode,SystemClock.elapsedRealtime()-startedAt);
         }
     }

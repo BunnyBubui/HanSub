@@ -57,7 +57,7 @@ final class TranslatorModel {
                 File target = file(app);
                 File dir = target.getParentFile();
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("สร้างโฟลเดอร์ไม่ได้");
-                if (!ready(app)) fetch(target);
+                if (!ready(app) || !ModelHash.sizeMatches(URL, target.length())) fetch(target);
                 state = DONE;
             } catch (Exception e) {
                 error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -112,6 +112,7 @@ final class TranslatorModel {
             if (part.length() < 1_000_000L) part.delete();
             throw new IOException("ไฟล์ยังไม่ครบ");
         }
+        ModelHash.verify(URL, part);
         if (target.exists()) target.delete();
         if (!part.renameTo(target)) throw new IOException("บันทึกไฟล์ไม่ได้");
     }
