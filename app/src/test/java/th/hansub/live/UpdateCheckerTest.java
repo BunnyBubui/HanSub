@@ -24,4 +24,32 @@ public class UpdateCheckerTest {
         assertEquals(UpdateChecker.CURRENT, UpdateChecker.compare(1000L, 1042L));
         assertEquals(UpdateChecker.FAILED, UpdateChecker.compare(0L, 1042L));
     }
+
+    private static final String BASE = UpdateChecker.DOWNLOAD_PREFIX;
+
+    @org.junit.Test public void picksTheHighestBuildAcrossBothReleaseKinds() {
+        java.util.List<UpdateChecker.Rel> list = java.util.Arrays.asList(
+                new UpdateChecker.Rel("preview-r1-1068", "", BASE + "preview-r1-1068/a.apk"),
+                new UpdateChecker.Rel("preview-r1-1070", "", BASE + "preview-r1-1070/b.apk"),
+                new UpdateChecker.Rel("preview-ui", "versionCode: 1049.", BASE + "preview-ui/HanSub-debug.apk"),
+                new UpdateChecker.Rel("v0.3", "versionCode: 9999", BASE + "v0.3/x.apk"));
+        long[] best = UpdateChecker.newest(list);
+        assertEquals(1070L, best[0]);
+        assertEquals(1, best[1]);
+    }
+
+    @org.junit.Test public void ignoresReleasesWithoutAnApkFromThisProject() {
+        java.util.List<UpdateChecker.Rel> list = java.util.Arrays.asList(
+                new UpdateChecker.Rel("preview-r1-2000", "", "https://evil.example/a.apk"),
+                new UpdateChecker.Rel("preview-r1-1500", "", ""),
+                new UpdateChecker.Rel("preview-ui", "versionCode 1049", BASE + "preview-ui/HanSub-debug.apk"));
+        long[] best = UpdateChecker.newest(list);
+        assertEquals(1049L, best[0]);
+        assertEquals(2, best[1]);
+        assertEquals(-1, UpdateChecker.newest(java.util.Collections.<UpdateChecker.Rel>emptyList())[1]);
+    }
+
+    @org.junit.Test public void acceptsNotesWithOrWithoutColon() {
+        assertEquals(1070L, UpdateChecker.parseVersionCode("R1 preview, versionCode 1070, commit abc"));
+    }
 }

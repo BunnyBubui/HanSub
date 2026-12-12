@@ -830,7 +830,7 @@ public class MainActivity extends Activity {
     private void onUpdateTile() {
         if (updateAvailable) {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.APK_URL)));
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.latestApkUrl)));
             } catch (RuntimeException e) {
                 notice.show("เปิดลิงก์ดาวน์โหลดไม่ได้");
             }
