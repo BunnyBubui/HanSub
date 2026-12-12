@@ -195,6 +195,7 @@ public class SettingsActivity extends Activity {
                 updateRow.value("ล่าสุดแล้ว");
             } else {
                 updateRow.value("ตรวจไม่ได้");
+                updateRow.note(UpdateChecker.lastError.isEmpty() ? "แตะเพื่อลองใหม่" : UpdateChecker.lastError + " แตะเพื่อลองใหม่");
             }
         });
     }

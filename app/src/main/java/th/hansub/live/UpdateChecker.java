@@ -31,12 +31,17 @@ final class UpdateChecker {
 
     static final int FAILED = -1, CURRENT = 0, NEWER = 1;
     static final String RELEASE_API = "https://api.github.com/repos/BunnyBubui/HanSub/releases?per_page=30";
+    /** Feed of releases on the web site itself. It has no per-address request limit like the API does. */
+    static final String RELEASE_FEED = "https://github.com/BunnyBubui/HanSub/releases.atom";
     static final String APK_URL = "https://github.com/BunnyBubui/HanSub/releases/download/preview-ui/HanSub-debug.apk";
     static final String DOWNLOAD_PREFIX = "https://github.com/BunnyBubui/HanSub/releases/download/";
     private static final Pattern CODE = Pattern.compile("versionCode:?\\s*(\\d+)");
     private static final Pattern TAG = Pattern.compile("preview-r1-(\\d{1,9})");
     /** The APK address of the newest build found by the last check, or {@link #APK_URL} before any check. */
     static volatile String latestApkUrl = APK_URL;
+    /** A short reason for the last failed check, such as "HTTP 403" or "ไม่มีเน็ต"; empty when it worked. */
+    static volatile String lastError = "";
+    private static final Pattern FEED_TAG = Pattern.compile("/releases/tag/(preview-r1-(\\d{1,9}))\"");
 
     interface Callback {
         void done(int status, long remoteCode, long localCode);
@@ -84,6 +89,18 @@ final class UpdateChecker {
         return new long[]{best, at};
     }
 
+    /** Releases named preview-r1-N found in the feed; the APK address follows the fixed name HanSub-r1-N-debug.apk. */
+    static List<Rel> parseFeed(String xml) {
+        java.util.ArrayList<Rel> list = new java.util.ArrayList<>();
+        if (xml == null) return list;
+        Matcher m = FEED_TAG.matcher(xml);
+        while (m.find()) {
+            String tag = m.group(1);
+            list.add(new Rel(tag, "", DOWNLOAD_PREFIX + tag + "/HanSub-r1-" + m.group(2) + "-debug.apk"));
+        }
+        return list;
+    }
+
     static int compare(long remote, long local) {
         if (remote <= 0L) return FAILED;
         return remote > local ? NEWER : CURRENT;
@@ -115,38 +132,56 @@ final class UpdateChecker {
         }
         new Thread(() -> {
             long remote = 0L;
-            HttpURLConnection conn = null;
-            try {
-                conn = (HttpURLConnection) new URL(RELEASE_API).openConnection();
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(8000);
-                conn.setRequestProperty("Accept", "application/vnd.github+json");
-                if (conn.getResponseCode() == 200) {
-                    JSONArray all = new JSONArray(read(conn.getInputStream()));
+            String error = "";
+            // First the API; when it is refused (shared mobile addresses often hit its limit) read the web feed instead.
+            for (int attempt = 0; attempt < 2 && remote <= 0L; attempt++) {
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(attempt == 0 ? RELEASE_API : RELEASE_FEED).openConnection();
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(8000);
+                    conn.setRequestProperty("User-Agent", "HanSub-update-check");
+                    conn.setRequestProperty("Accept", attempt == 0 ? "application/vnd.github+json" : "application/atom+xml");
+                    int code = conn.getResponseCode();
+                    if (code != 200) {
+                        error = "HTTP " + code;
+                        continue;
+                    }
                     java.util.ArrayList<Rel> list = new java.util.ArrayList<>();
-                    for (int i = 0; i < all.length(); i++) {
-                        JSONObject o = all.getJSONObject(i);
-                        JSONArray assets = o.optJSONArray("assets");
-                        String apk = "";
-                        if (assets != null) {
-                            for (int j = 0; j < assets.length(); j++) {
-                                String u = assets.getJSONObject(j).optString("browser_download_url", "");
-                                if (u.endsWith(".apk")) { apk = u; break; }
+                    String body = read(conn.getInputStream());
+                    if (attempt == 0) {
+                        JSONArray all = new JSONArray(body);
+                        for (int i = 0; i < all.length(); i++) {
+                            JSONObject o = all.getJSONObject(i);
+                            JSONArray assets = o.optJSONArray("assets");
+                            String apk = "";
+                            if (assets != null) {
+                                for (int j = 0; j < assets.length(); j++) {
+                                    String u = assets.getJSONObject(j).optString("browser_download_url", "");
+                                    if (u.endsWith(".apk")) { apk = u; break; }
+                                }
                             }
+                            list.add(new Rel(o.optString("tag_name", ""), o.optString("body", ""), apk));
                         }
-                        list.add(new Rel(o.optString("tag_name", ""), o.optString("body", ""), apk));
+                    } else {
+                        list.addAll(parseFeed(body));
                     }
                     long[] best = newest(list);
                     if (best[1] >= 0) {
                         remote = best[0];
                         latestApkUrl = list.get((int) best[1]).apk;
+                    } else {
+                        error = "ไม่พบรุ่นใหม่ในรายการ";
                     }
+                } catch (java.net.UnknownHostException | java.net.SocketTimeoutException | java.net.ConnectException e) {
+                    error = "ต่อเน็ตไม่ได้";
+                } catch (Exception e) {
+                    error = e.getClass().getSimpleName();
+                } finally {
+                    if (conn != null) conn.disconnect();
                 }
-            } catch (Exception ignored) {
-                remote = 0L;
-            } finally {
-                if (conn != null) conn.disconnect();
             }
+            lastError = remote > 0L ? "" : error;
             final long local = installedCode(app);
             final long found = remote;
             main.post(() -> callback.done(compare(found, local), found, local));

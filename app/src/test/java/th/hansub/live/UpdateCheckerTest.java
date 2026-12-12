@@ -52,4 +52,17 @@ public class UpdateCheckerTest {
     @org.junit.Test public void acceptsNotesWithOrWithoutColon() {
         assertEquals(1070L, UpdateChecker.parseVersionCode("R1 preview, versionCode 1070, commit abc"));
     }
+
+    @Test
+    public void feedGivesNewestPreviewBuild() {
+        String xml = "<feed><entry><link rel=\"alternate\" href=\"https://github.com/BunnyBubui/HanSub/releases/tag/preview-r1-1080\"/></entry>"
+                + "<entry><link href=\"https://github.com/BunnyBubui/HanSub/releases/tag/v1.0.0\"/></entry>"
+                + "<entry><link href=\"https://github.com/BunnyBubui/HanSub/releases/tag/preview-r1-1076\"/></entry></feed>";
+        java.util.List<UpdateChecker.Rel> list = UpdateChecker.parseFeed(xml);
+        assertEquals(2, list.size());
+        long[] best = UpdateChecker.newest(list);
+        assertEquals(1080L, best[0]);
+        assertEquals(BASE + "preview-r1-1080/HanSub-r1-1080-debug.apk", list.get((int) best[1]).apk);
+        assertEquals(0, UpdateChecker.parseFeed(null).size());
+    }
 }
