@@ -7,6 +7,10 @@ on:
         description: "Version name, for example 1.0.0"
         required: true
         default: "1.0.0"
+      ref:
+        description: "Branch, tag or commit to build (the app code lives there, not on main yet)"
+        required: true
+        default: "integration/r1"
 concurrency:
   group: hansub-release
   cancel-in-progress: false
@@ -20,6 +24,8 @@ jobs:
       PREVIEW_CERT: a38e19c9d0448610d52e55c9cc45cae3f0ec8575cbd86920d46398b801479b6c
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - name: Check release secrets exist
         env:
           K1: ${{ secrets.HANSUB_KEYSTORE_BASE64 }}
@@ -84,6 +90,6 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk "HanSub-${VERSION_NAME}.apk"
           SHA=$(sha256sum "HanSub-${VERSION_NAME}.apk" | cut -d' ' -f1)
-          gh release create "v${VERSION_NAME}" "HanSub-${VERSION_NAME}.apk" --draft --target "$GITHUB_SHA" \
+          gh release create "v${VERSION_NAME}" "HanSub-${VERSION_NAME}.apk" --draft --target "$(git rev-parse HEAD)" \
             --title "HanSub ${VERSION_NAME}" \
             --notes "Release build. Package ${APP_ID}. Signer SHA-256: ${CERT}. APK SHA-256: ${SHA}. Not validated on a device yet."
