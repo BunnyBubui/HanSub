@@ -1,7 +1,7 @@
 name: Build HanSub and publish APK
 on:
   push:
-    branches: [main, ui/lumora-glass, integration/r1]
+    branches: [main, ui/lumora-glass, integration/r1, 'feat/**']
   pull_request:
   workflow_dispatch:
 concurrency:
@@ -42,6 +42,30 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest
       - name: Android lint (report only)
         run: gradle --no-daemon :app:lintDebug
+      - name: Lint summary as annotations
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import collections, os, xml.etree.ElementTree as ET
+          path = "app/build/reports/lint-results-debug.xml"
+          if not os.path.exists(path):
+              print("::warning::lint report missing"); raise SystemExit(0)
+          issues = ET.parse(path).getroot().findall("issue")
+          sev = collections.Counter(i.get("severity") for i in issues)
+          ids = collections.Counter((i.get("severity"), i.get("id")) for i in issues)
+          print("::notice title=Lint totals::" + ", ".join(f"{k} {v}" for k, v in sev.most_common()))
+          top = "; ".join(f"{s}/{i} {n}" for (s, i), n in ids.most_common(25))
+          print("::notice title=Lint by id::" + top)
+          shown = 0
+          for i in issues:
+              if i.get("severity") not in ("Error", "Fatal") or shown >= 40: continue
+              loc = i.find("location")
+              f = os.path.relpath(loc.get("file"), os.getcwd()) if loc is not None else ""
+              line = loc.get("line", "1") if loc is not None else "1"
+              msg = i.get("message").replace("\n", " ")[:300]
+              print(f"::warning file={f},line={line},title=Lint {i.get('id')}::{msg}")
+              shown += 1
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -122,6 +146,33 @@ jobs:
             gh release edit "$TAG" --repo "$GH_REPO" --notes "$NOTES"
           fi
           gh release upload "$TAG" dist/HanSub-debug.apk --clobber --repo "$GH_REPO"
+
+  publish-feature-preview:
+    # Test builds of a feature branch: a pre-release per build, tagged preview-feat-<versionCode>. The in-app updater
+    # only follows preview-r1 tags, so these never reach people through the update check.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feat/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HanSub-debug-apk
+          path: dist
+      - name: Publish feature preview APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          cp dist/app-debug.apk "dist/HanSub-feat-${VERSION_CODE}-debug.apk"
+          SHA=$(sha256sum "dist/HanSub-feat-${VERSION_CODE}-debug.apk" | cut -d' ' -f1)
+          TAG="preview-feat-${VERSION_CODE}"
+          NOTES="Feature branch ${GITHUB_REF_NAME} test build (debug, not validated on a device). versionCode ${VERSION_CODE}, commit ${GITHUB_SHA}. Signed with the shared preview key, installs over preview-r1. APK SHA-256: ${SHA}"
+          gh release create "$TAG" --repo "$GH_REPO" --target "$GITHUB_SHA" --prerelease \
+            --title "HanSub feature preview ${VERSION_CODE}" --notes "$NOTES" \
+            "dist/HanSub-feat-${VERSION_CODE}-debug.apk"
 
   publish-r1-preview:
     # One pre-release per build (new tag each time), so an APK that was already downloaded is never replaced.
