@@ -78,6 +78,11 @@ public final class CaptureService extends Service {
     /** True while the user draws the box on screen: frames are skipped so the box is never read. */
     private volatile boolean placing;
     private int transcriptSeq;
+    /** Captions that grow a few characters at a time update one line instead of adding new ones. */
+    private final th.hansub.live.tracking.SubtitleMerger merger=new th.hansub.live.tracking.SubtitleMerger();
+    private th.hansub.live.translation.Glossary glossary=th.hansub.live.translation.Glossary.EMPTY;
+    private boolean glossaryLocal;
+    private String lastLineKey;
     private RoiPlacer placer;
 
     private final MediaProjection.Callback callback=new MediaProjection.Callback(){
@@ -96,7 +101,7 @@ public final class CaptureService extends Service {
         if(consent==null || intent.getIntExtra(RESULT,0)!=android.app.Activity.RESULT_OK){
             status="ไม่ได้รับสิทธิ์จับภาพ";stopSelf();return START_NOT_STICKY;
         }
-        if(SnapshotService.active){
+        if(SnapshotService.active || LiveScreenService.active()){
             status="กำลังจับภาพครั้งเดียวอยู่ ลองใหม่อีกครั้ง";stopSelf();return START_NOT_STICKY;
         }
         if(getSharedPreferences("hansub",MODE_PRIVATE).getBoolean("running",false)){
@@ -184,7 +189,7 @@ public final class CaptureService extends Service {
         regions=new CaptureProfiles(this).load(profile,sourceW>sourceH);
         for(CaptureRegion ignored:regions)samplers.add(new FrameSampler());
         lastSample=0;interval=250;nextRegion=0;
-        captureEpoch++;segments.invalidate();pendingRegion=-1;pendingText=null;
+        captureEpoch++;segments.invalidate();pendingRegion=-1;pendingText=null;merger.reset();lastLineKey=null;
         latestText="";latestThai="";resetContexts();if(ocr!=null)ocr.reset();
     }
     /** Shows the box over the app being watched. Saving replaces the first box of that orientation. */
@@ -255,6 +260,8 @@ public final class CaptureService extends Service {
         endpoint=prefs.getString("proxy_url","");
         token=CredentialStore.read(this);
         resetContexts();
+        glossary=th.hansub.live.translation.Glossaries.load(this);
+        glossaryLocal=th.hansub.live.translation.Glossaries.applyLocally(this);
         translator=english?LocalTranslationEngine.english():new LocalTranslationEngine(mode);
         // The cloud backend is built for Chinese; English captions stay on the device.
         if(ModelCatalog.isCloud(mode) && !english)remote=new RemoteContextTranslator();
@@ -283,12 +290,15 @@ public final class CaptureService extends Service {
         if(!translationReady){pendingText=text;pendingRegion=region;return;}
         final String source=text;
         final SegmentCoordinator.Ticket ticket=segments.issue(true);
-        final String lineKey="o"+(++transcriptSeq);
+        final String lineKey=merger.continues(source) && lastLineKey!=null ? lastLineKey : "o"+(++transcriptSeq);
+        lastLineKey=lineKey;
         DialogueContext context=contexts[region];
         List<String> history=context.previous();context.record(source);
-        translator.translate(source,(thai,error)->{
+        String input=glossaryLocal && !english ? glossary.apply(source) : source;
+        translator.translate(input,(thai,error)->{
             if(!closing && segments.acceptLocal(ticket) && error==null && thai!=null){latestThai=thai;showThai(thai);
-                th.hansub.live.Transcript.put(lineKey,source,thai,SystemClock.elapsedRealtime());}
+                th.hansub.live.Transcript.put(lineKey,source,thai,SystemClock.elapsedRealtime());
+                th.hansub.live.data.History.record(this,"subtitle",source,thai);}
         });
         if(remote!=null && endpoint.startsWith("https://") && token!=null && !token.trim().isEmpty()){
             remote.translate(endpoint,token,mode,source,history,context.glossary(),(thai,error)->{
