@@ -63,7 +63,9 @@ public class ModelManagerActivity extends Activity {
         translator.button.setOnClickListener(v -> onMtButton());
         screen.add(translator.view, 8);
         screen.footnote(memoryNote());
-        screen.footnote("ที่มาและสัญญาอนุญาต SenseVoice และ Zipformer ผ่าน sherpa-onnx (Apache 2.0) Hy-MT2 จาก Tencent ตามสัญญาของ Tencent "
+        screen.footnote("ที่มาและสัญญาอนุญาต โหลดตรงจากผู้เผยแพร่ HanSub ไม่ได้แจกจ่ายไฟล์เอง "
+                + "SenseVoice ของ Alibaba ใช้ FunASR Model License ต้องให้เครดิต Zipformer และตัวแยกเสียงผ่าน sherpa-onnx ใช้ Apache 2.0 "
+                + "Hy-MT2 ของ Tencent ใช้ Tencent HY Community License ซึ่งไม่ครอบคลุมสหภาพยุโรป "
                 + "ไฟล์ที่โหลดเองตรวจ SHA-256 ก่อนใช้ทุกครั้ง");
         storageRow = screen.group().row(IconView.FILE, "พื้นที่ว่างในเครื่อง", null);
         screen.footnote("Powered by Google Translate");
