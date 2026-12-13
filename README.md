@@ -1,91 +1,70 @@
-# HanSub v0.7 — Chinese → Thai Live Subtitles
+# HanSub — แปลจีนเป็นไทยบนหน้าจอ Android
 
-A native Android preview for near-real-time Mandarin subtitle translation.
+HanSub อ่านข้อความและซับบนหน้าจอ ฟังเสียงพูด หรือรับข้อความที่พิมพ์และแชร์มา แล้วแปลเป็นไทยในเครื่อง (ML Kit) วางคำแปลไว้ตรงที่ข้อความอยู่ ใช้ได้กับวิดีโอจีน ซับ YouTube ที่เปิดไว้ เว็บ การ์ตูน เอกสาร และแชต
+รองรับต้นทางจีน อังกฤษ ญี่ปุ่น เกาหลี และใช้แบบออฟไลน์ได้หลังโหลดชุดภาษา
 
-## Download APK
+> รุ่นนี้เป็นรุ่นทดสอบ ยังไม่ผ่านการทดสอบบนเครื่องจริง ดูข้อจำกัดใน [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)
 
-When [Android Build](https://github.com/BunnyBubui/HanSub/actions/workflows/android-build.yml)
-passes on `main`, the public **pre-release debug APK** is published at:
+## ดาวน์โหลด
 
-**[HanSub-debug.apk](https://github.com/BunnyBubui/HanSub/releases/download/v0.7.0-preview/HanSub-debug.apk)**
+| ช่อง | applicationId | ที่ไหน |
+|---|---|---|
+| รุ่นทดสอบของ branch ฟีเจอร์ | `th.hansub.live` | GitHub pre-release `preview-feat-<versionCode>` |
+| รุ่นทดสอบหลัก (R1) | `th.hansub.live` | GitHub pre-release `preview-r1-<versionCode>` (แอปตรวจอัปเดตจากช่องนี้) |
+| รุ่นเสถียร | `com.app.hansub` | สร้างด้วย workflow "Release" และเซ็นด้วยกุญแจส่วนตัว เป็นแอปแยก ข้อมูลไม่ย้ายข้ามกัน |
 
-If the asset is missing, check the workflow logs; do **not** consider a failed or
-unverified build downloadable. The debug APK is test-only, not a production release.
+รุ่นทดสอบทุกตัวเซ็นด้วย preview key เดียวกัน (SHA-256 `a38e19c9d0448610d52e55c9cc45cae3f0ec8575cbd86920d46398b801479b6c`) จึงติดตั้งทับกันได้เมื่อ versionCode สูงกว่า
 
-## Translation modes
+## เริ่มใช้งาน
 
-| Mode | Text translator | How it works | Requires |
-| --- | --- | --- | --- |
-| **Fast (default)** | Google ML Kit | Mandarin speech → zh/th downloaded language packs → Thai subtitles | On-device translation packs |
-| Pivot (experiment) | Google ML Kit | zh → English → Thai, two calls; **not guaranteed more accurate** | zh/en/th packs |
-| Cloud Lite (optional) | Gemini 3.5 Flash-Lite | Fast ML Kit caption first; revised contextual Thai later | Own HTTPS HanSub backend + API subscription |
-| Cloud Quality (optional) | Gemini 3.8 Flash | Same hybrid flow, different remote model | Same backend |
+1. ติดตั้ง APK (Android 8.0 ขึ้นไป) เปิดแอปครั้งแรกจะมีคู่มือทีละขั้น ข้ามได้ทุกขั้น
+2. อนุญาต **แสดงทับแอปอื่น** (จำเป็นสำหรับคำแปลบนจอและซับลอย) และ **การแจ้งเตือน** (แนะนำ)
+3. แท็บ **โมเดล** โหลดชุดภาษา **จีน** และ **ไทย** (ประมาณ 30 MB ต่อภาษา) ถ้าจะฟังเสียงในเครื่องแบบออฟไลน์ ให้โหลดโมเดลถอดเสียงด้วย
+4. บน OPPO/ColorOS: ตั้งแบตเตอรี่ของ HanSub เป็น "ไม่จำกัด" (หน้าตรวจสอบระบบมีปุ่มพาไป) เพื่อไม่ให้ระบบปิดแอประหว่างแปลนาน
 
-Cloud models **are not downloadable Android models**. The Model Manager downloads
-real ML Kit Chinese/Thai/English language packs and can request Android OS
-Mandarin on-device recognition packs on supported devices. A future on-device
-GenAI speech translation integration would depend on high-end compatible hardware
-and is not falsely presented as available everywhere.
+## โหมด
 
-### Context-aware cloud translation
+| โหมด | ใช้กับ | วิธีใช้ |
+|---|---|---|
+| **ทั้งหน้าจอ** | เว็บ เอกสาร การ์ตูนที่ไม่ค่อยขยับ | หน้าแรก → แปลบนหน้าจอ → ทั้งหน้าจอ → เริ่ม → อนุญาตแชร์หน้าจอ → สลับไปแอปที่ต้องการ |
+| **เลื่อนอ่าน** | หน้าที่เลื่อนบ่อย แชต ฟีด | เหมือนกัน คำแปลเก่าหายทันทีที่เลื่อน แล้วขึ้นใหม่เมื่อหยุด |
+| **เฉพาะพื้นที่** | ส่วนเดียวของจอ | ลากกรอบบนแอปนั้นแล้วกดบันทึก ประหยัดแบตกว่า |
+| **ซับวิดีโอ** | ซับที่ฝังในวิดีโอ, ซับ YouTube ที่เปิดไว้ | หน้าแปลบนหน้าจอ → ซับวิดีโอ หรือแชร์ลิงก์ YouTube มาที่ HanSub แล้ววางกรอบบนซับ |
+| **ภาพ** | รูปในเครื่อง ภาพหน้าจอ | หน้าแรก → แปลภาพ เลือกภาพหรือจับหน้าจอ แตะ "ดูภาพแบบแปลแล้ว" |
+| **ข้อความ** | ข้อความที่พิมพ์หรือคัดลอก | หน้าแรก → แปลข้อความ หรือเลือกข้อความในแอปใดก็ได้แล้วกด "HanSub แปล" |
+| **เสียง** | เสียงพูดจีนจากแอปอื่นหรือไมโครโฟน | หน้าแรก → ซับและเสียง → เลือกแหล่งเสียง → เริ่มแปลสด |
 
-Optional [FastAPI backend](backend/README.md) sends the final Chinese utterance,
-up to 6 prior utterances, and a 30-name Chinese → Thai glossary to Gemini.
-These words are **sent off-device only when a Cloud mode is selected**. The
-application never contains your Gemini API key. Add a trusted HTTPS
-`/translate` URL and a custom bearer client token via Model Manager.
-If your backend fails or is not configured, ML Kit remains available as fallback.
-A cloud model is **not** necessarily faster than on-device ML Kit.
+ระหว่างแปลหน้าจอ มีแถบลอย: พักหรือแปลต่อ, ปุ่มตา (คำแปล / สองภาษา / ต้นฉบับ), ปุ่ม X หยุด แตะโลโก้เพื่อเปลี่ยนโหมด ภาษา อ่านใหม่ หรือย่อเหลือปุ่มเดียว ลากแถบย้ายได้
+แอปที่ห้ามจับภาพ (เช่นแอปธนาคาร วิดีโอที่มี DRM) จะขึ้นว่าห้ามจับภาพ HanSub ไม่พยายามข้าม
 
-**Performance:** In Model Manager, view P50/P95 measurements from final subtitle
-translations by engine on your own device, and run a sample Fast/Pivot test.
-These are response-time measurements, not automatic quality scores. To claim
-better accuracy, measure human-rated drama dialogue quality with a labeled corpus.
+**คำศัพท์และชื่อเฉพาะ** (หน้าแรกหรือหน้าตั้งค่า) ใช้กับทุกโหมด เช่น `师父=อาจารย์`
+**ประวัติ** ปิดเป็นค่าเริ่มต้น เปิดได้ในหน้าประวัติ
 
-## First use
+## เอกสาร
 
-1. Install debug APK on Android 8+ (minSDK 26). Grant microphone + floating overlay permissions.
-2. Open **AI Model Manager** and download Chinese + Thai ML Kit language packs.
-3. Keep **Fast** selected for low-latency captions.
-4. Start HanSub and play Mandarin speech through a speaker (another device
-   recommended for early tests).
-5. Drag the floating Chinese/Thai subtitle box, or use notification **หยุด**.
-
-This MVP uses the **microphone**, *not* Android internal playback capture; it does
-not circumvent DRM or protected streaming apps. System speech recognition may use
-cloud services even if ML Kit translation is local unless you choose a supported
-on-device speech recognizer.
+- [สถาปัตยกรรม](docs/ARCHITECTURE.md): data flow, state machine, lifecycle, ข้อจำกัด Android
+- [ความเป็นส่วนตัวและสิทธิ์](docs/PRIVACY_AND_PERMISSIONS.md)
+- [ตาราง feature regression](docs/FEATURE_REGRESSION.md)
+- [รายงานการทดสอบ](docs/TEST_REPORT.md)
+- [Benchmark](docs/BENCHMARK.md)
+- [Release notes](docs/RELEASE_NOTES.md)
+- [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+- [โมเดลและโหมดแปล](docs/MODELS.md), [เซิร์ฟเวอร์คลาวด์ (ไม่บังคับ)](backend/README.md)
 
 ## Build
 
-Install JDK 17 + Android SDK 35 + Gradle 8.11.1 and run
-`gradle :app:testDebugUnitTest :app:assembleDebug` (or open in Android Studio).
-The APK is normally `app/build/outputs/apk/debug/app-debug.apk`.
+ต้องมี JDK 17, Android SDK 35, NDK 27.2.12479018, CMake 3.22.1 และ Gradle 8.11.1
 
-GitHub Actions builds/tests a debug APK and, only on successful push builds,
-publishes it as a public GitHub pre-release asset. Source is under `app/`,
-server example under `backend/`.
+```sh
+mkdir -p app/libs
+curl -fsSL -o app/libs/sherpa-onnx-2.0.2.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.2/sherpa-onnx-2.0.2.aar
+gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
 
-## Privacy and attribution
+APK อยู่ที่ `app/build/outputs/apk/debug/app-debug.apk` llama.cpp ถูกดึงที่ commit ที่ปักไว้ตอน build ครั้งแรก
+GitHub Actions (`.github/workflows/android-build.yml`) รัน backend test, unit test, lint (สรุปเป็น annotation), build และตรวจลายเซ็นทุก PR และ push
 
-- Transcripts are held in volatile memory only. Only response-time samples
-  are saved locally.
-- Cloud mode sends text, history and glossary to **your configured HTTPS server**.
-  You control its deployment and any costs.
-- Back up neither cloud client credentials nor raw dialogue. `allowBackup=false`
-  is set in AndroidManifest.
-- **Powered by Google Translate**: Google ML Kit translation terms and attribution
-  requirements apply: https://developers.google.com/ml-kit/language/translation/translation-terms
-- This is an early preview with no physical-device validation yet.
+## ความเป็นส่วนตัวโดยย่อ
 
-## v0.4 core architecture
-
-See [Phase 1 regression checklist](docs/PHASE_1_REGRESSION.md). New capture and dubbing modes are intentionally disabled. The previous v0.3 preview remains at its original release tag.
-
-## v0.5 screen capture preview
-
-Screen Capture → choose a named profile and portrait/landscape ROI (1–4 regions), save, and grant Android screen sharing consent. This preview counts sampled/updated regions only. It does not perform OCR or save screenshots. Stop from notification or capture screen. See [Phase 2 checklist](docs/PHASE_2_CAPTURE.md). Previous microphone translation remains available; stop capture before starting microphone mode.
-
-## Phase 4 preview
-
-See [Phase 4 translation notes](docs/PHASE_4_TRANSLATION.md) for GPT/Claude setup, session caches, OCR translation status, and pending validation. This version is not released until CI and acceptance gates pass.
+ภาพหน้าจอและเสียงอยู่ในหน่วยความจำเท่านั้น ไม่บันทึก ไม่ส่งออก การแปลหน้าจอและข้อความทำในเครื่อง โหมดคลาวด์เป็นทางเลือกที่ต้องตั้งเซิร์ฟเวอร์เอง ส่งเฉพาะข้อความ ไม่ส่งภาพ
+**Powered by Google Translate** (ML Kit translation attribution)
