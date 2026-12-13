@@ -120,7 +120,7 @@ public final class LiveScreenService extends Service implements FloatingControls
     private volatile List<Box> exclusion = new ArrayList<>();
     private boolean[] regionMask;
     private long lastSample, lastChangeAt, interval = 250;
-    private int blackFrames;
+    private int blackFrames, originX, originY;
     private boolean pendingFull = true;
     private final List<Box> pendingDirty = new ArrayList<>();
 
@@ -362,7 +362,9 @@ public final class LiveScreenService extends Service implements FloatingControls
         }
         main.post(() -> {
             int[] o = overlay == null ? new int[2] : overlay.origin();
-            mapper = new CoordinateMapper(frameW, frameH, screenW, screenH, o[0], o[1]);
+            originX = o[0];
+            originY = o[1];
+            mapper = new CoordinateMapper(frameW, frameH, screenW, screenH, originX, originY);
             if (!initial) {
                 region = savedRegion(screenW > screenH);
                 startOver();
@@ -442,7 +444,8 @@ public final class LiveScreenService extends Service implements FloatingControls
         FrameDiffer.Change c = differ.compare(differ.grid(buffer, rowStride, pixelStride, w, h), mask);
         // Protected windows (FLAG_SECURE, DRM video) arrive as black frames. A dark video scene is not black
         // everywhere for a second, so three black samples in a row are needed.
-        if (c.black > 0.985) {
+        // Only the whole screen tells this apart: a chosen region over black letterbox bars is black between captions.
+        if (c.black > 0.985 && mode != LiveMode.REGION) {
             metrics.protectedFrame();
             if (++blackFrames == 3) main.post(this::enterProtected);
             return;
@@ -658,6 +661,7 @@ public final class LiveScreenService extends Service implements FloatingControls
 
     /** Shows every tracked region that has a translation, and asks for the ones that do not. */
     private void showAndRequest() {
+        syncMapper();
         for (RegionTracker.Region r : RegionTracker.readingOrder(tracker.regions())) {
             if (unverified.contains(r.id)) continue;
             Shown s = translations.get(r.id);
@@ -711,8 +715,23 @@ public final class LiveScreenService extends Service implements FloatingControls
         }));
     }
 
+    /**
+     * Keeps the mapping in step with where the overlay window really is. Its position is only known once the
+     * window has been laid out, and some phones keep overlays below the status bar.
+     */
+    private void syncMapper() {
+        if (overlay == null || overlay.width() == 0 || frameW == 0) return;
+        int[] o = overlay.origin();
+        if (mapper == null || o[0] != originX || o[1] != originY) {
+            originX = o[0];
+            originY = o[1];
+            mapper = new CoordinateMapper(frameW, frameH, screenW, screenH, originX, originY);
+        }
+    }
+
     /** Recomputes the areas of the frame that show HanSub's own drawing. */
     private void updateExclusion() {
+        syncMapper();
         if (mapper == null || overlay == null) return;
         List<Box> out = visibleFrameBoxes();
         Box bar = controls == null ? null : controls.bounds();

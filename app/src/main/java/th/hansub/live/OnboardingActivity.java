@@ -136,11 +136,12 @@ public class OnboardingActivity extends Activity {
                 break;
             }
         }
-        next.setText(step + 1 >= STEPS ? "เริ่มใช้งาน" : "ถัดไป");
-        skip.setText(step + 1 >= STEPS ? "ไปแท็บโมเดล" : "ข้าม");
-        if (step + 1 >= STEPS) skip.setOnClickListener(v -> {
+        boolean last = step + 1 >= STEPS;
+        next.setText(last ? "เริ่มใช้งาน" : "ถัดไป");
+        skip.setText(last ? "ไปแท็บโมเดล" : "ข้าม");
+        skip.setOnClickListener(v -> {
             finishGuide();
-            Ui.tab(this, Ui.TAB_MODELS);
+            if (last) Ui.tab(this, Ui.TAB_MODELS);
         });
         refreshStatus();
         Motion.rise(page, 0, Glass.dp(this, 14), 380);

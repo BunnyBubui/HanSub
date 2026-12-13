@@ -239,7 +239,12 @@ public class LiveActivity extends Activity {
         }
         try {
             MediaProjectionManager m = getSystemService(MediaProjectionManager.class);
-            startActivityForResult(m.createScreenCaptureIntent(), REQUEST_CAPTURE);
+            // Translations are drawn at the text's place on the display, which is only known when the whole display
+            // is shared. Android 14+ would otherwise also offer sharing a single app window.
+            Intent ask = Build.VERSION.SDK_INT >= 34
+                    ? m.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                    : m.createScreenCaptureIntent();
+            startActivityForResult(ask, REQUEST_CAPTURE);
         } catch (RuntimeException e) {
             screen.notice.show("เปิดหน้าขอสิทธิ์แชร์หน้าจอไม่ได้");
         }
