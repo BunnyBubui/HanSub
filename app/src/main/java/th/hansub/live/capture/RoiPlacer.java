@@ -29,7 +29,7 @@ public final class RoiPlacer {
         void onCancelled();
     }
 
-    static final int ACCENT = 0xffd4917c;
+    static final int ACCENT = 0xff5cc8b8;
     private final Context context;
     private final Listener listener;
     private WindowManager windows;
@@ -159,7 +159,7 @@ public final class RoiPlacer {
         bg.setCornerRadius(dp(14));
         bg.setColor(primary ? ACCENT : 0xff2a2620);
         b.setBackground(bg);
-        b.setTextColor(primary ? 0xff22140f : 0xffece5d8);
+        b.setTextColor(primary ? 0xff04211e : 0xffece5d8);
         b.setOnClickListener(click);
         return b;
     }
@@ -212,7 +212,7 @@ public final class RoiPlacer {
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeWidth(dp(3));
             stroke.setColor(ACCENT);
-            fill.setColor(0x26d4917c);
+            fill.setColor(0x265cc8b8);
             handle.setColor(ACCENT);
             label.setColor(0xffffffff);
             label.setTextSize(dp(14));

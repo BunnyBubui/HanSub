@@ -81,6 +81,7 @@ public final class SnapshotService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || STOP.equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
         if (active || !START.equals(intent.getAction())) return START_NOT_STICKY;
+        if (LiveScreenService.active()) { stopSelf(); return START_NOT_STICKY; }
         Intent consent = Build.VERSION.SDK_INT >= 33 ? intent.getParcelableExtra(CONSENT, Intent.class) : intent.getParcelableExtra(CONSENT);
         if (consent == null || intent.getIntExtra(RESULT, 0) != android.app.Activity.RESULT_OK) { stopSelf(); return START_NOT_STICKY; }
         active = true;
@@ -151,13 +152,13 @@ public final class SnapshotService extends Service {
             button.setText("จับภาพ");
             button.setTextSize(16);
             button.setTypeface(Typeface.DEFAULT_BOLD);
-            button.setTextColor(0xff2a1806);
+            button.setTextColor(0xff04211e);
             button.setGravity(Gravity.CENTER);
             button.setPadding(Math.round(18 * d), Math.round(12 * d), Math.round(18 * d), Math.round(12 * d));
             button.setMinHeight(Math.round(48 * d));
             button.setContentDescription("จับภาพหน้าจอนี้แล้วแปล");
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xf2ff9f45);
+            bg.setColor(0xf25cc8b8);
             bg.setCornerRadius(28 * d);
             button.setBackground(bg);
             WindowManager.LayoutParams p = new WindowManager.LayoutParams(

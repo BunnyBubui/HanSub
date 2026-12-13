@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon version (Android 13+): one colour, outlines only, so the system tint keeps both bubbles visible. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Scaled so every corner stays inside the 72-unit circle that round launcher masks keep. -->
+    <group android:scaleX="0.82" android:scaleY="0.82" android:pivotX="54" android:pivotY="54">
+    <path
+        android:pathData="M34,30 L62,30 Q68,30 68,36 L68,46 M28,52 L28,36 Q28,30 34,30 M42,58 L33,65 L34,58 Q28,58 28,52 M36,40 L60,40 M36,48 L40,48"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M50,47 L76,47 Q82,47 82,53 L82,68 Q82,74 76,74 L75,81 L67,74 L50,74 Q44,74 44,68 L44,53 Q44,47 50,47 Z M52,57 L74,57 M52,65 L66,65"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    </group>
+</vector>

@@ -31,9 +31,9 @@ public class CloudActivity extends Activity {
         EditText names = field("张总=ประธานจาง\n小雨=เสี่ยวอวี่", false);
         names.setSingleLine(false);
         names.setMinLines(4);
-        names.setText(prefs.getString("character_names", ""));
+        names.setText(th.hansub.live.translation.Glossaries.load(this).format());
         screen.add(names, 8);
-        screen.footnote("หนึ่งชื่อต่อบรรทัด เขียนชื่อจีน เครื่องหมายเท่ากับ แล้วชื่อไทย Hy-MT2 ในเครื่องก็ใช้รายชื่อนี้");
+        screen.footnote("หนึ่งชื่อต่อบรรทัด เขียนชื่อจีน เครื่องหมายเท่ากับ แล้วชื่อไทย รายการนี้คือหน้าคำศัพท์และชื่อเฉพาะ ใช้กับทุกโหมด");
 
         Glass.Btn save = Ui.primary(this, "บันทึก");
         save.setOnClickListener(v -> {
@@ -48,7 +48,9 @@ public class CloudActivity extends Activity {
                 screen.notice.show("บันทึกรหัสแบบเข้ารหัสไม่สำเร็จ ลองใหม่อีกครั้ง");
                 return;
             }
-            prefs.edit().putString("proxy_url", url).putString("character_names", names.getText().toString()).apply();
+            prefs.edit().putString("proxy_url", url).apply();
+            // Character names are glossary terms; saving here updates the glossary every mode uses.
+            th.hansub.live.translation.Glossaries.save(this, th.hansub.live.translation.Glossary.parse(names.getText().toString()));
             Motion.pop(save);
             screen.notice.show("บันทึกแล้ว ใช้กับการแปลครั้งถัดไป");
         });

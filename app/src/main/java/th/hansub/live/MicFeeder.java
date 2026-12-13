@@ -73,6 +73,10 @@ final class MicFeeder {
             record = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(min * 2, RATE));
             return begin();
+        } catch (SecurityException e) {
+            // The microphone permission was withdrawn after the check in the service.
+            release();
+            return false;
         } catch (RuntimeException e) {
             release();
             return false;
@@ -102,6 +106,9 @@ final class MicFeeder {
                     .setBufferSizeInBytes(PLAYBACK_RATE * 2)
                     .build();
             return begin();
+        } catch (SecurityException e) {
+            release();
+            return false;
         } catch (RuntimeException e) {
             release();
             return false;

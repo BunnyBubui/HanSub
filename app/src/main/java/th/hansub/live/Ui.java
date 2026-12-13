@@ -561,6 +561,9 @@ public final class Ui {
             return this;
         }
 
+        /** The view at the end of the row (button, switch, check or chevron). */
+        public View trailingView() { return end; }
+
         public Row trailing(View v, int w, int h) {
             end.removeAllViews();
             end.addView(v, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));

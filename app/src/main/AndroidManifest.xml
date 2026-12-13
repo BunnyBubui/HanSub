@@ -19,6 +19,21 @@
         <activity android:name=".SettingsActivity" android:exported="false"/>
         <activity android:name=".CloudActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".AdvancedActivity" android:exported="false"/>
+        <activity android:name=".LiveActivity" android:exported="false" android:launchMode="singleTop"/>
+        <activity android:name=".GlossaryActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".HistoryActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".OnboardingActivity" android:exported="false"/>
+        <!-- Text from the selection menu of other apps ("HanSub แปล"). Only text comes in; it is never sent anywhere. -->
+        <activity android:name=".TextTranslateActivity" android:exported="true" android:launchMode="singleTop"
+            android:label="HanSub แปล" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity>
+        <!-- Live screen translation; started only from LiveActivity after the person allows screen sharing. -->
+        <service android:name=".capture.LiveScreenService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
         <activity android:name=".ImageTranslateActivity" android:exported="true" android:launchMode="singleTop"
             android:label="แปลภาพด้วย HanSub">
             <intent-filter>
@@ -27,7 +42,7 @@
                 <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
-        <activity android:name=".share.ShareLinkActivity" android:exported="true" android:label="แปลซับวิดีโอนี้ด้วย HanSub"
+        <activity android:name=".share.ShareLinkActivity" android:exported="true" android:label="แปลด้วย HanSub"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:noHistory="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>

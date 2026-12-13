@@ -739,6 +739,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
         if (finalResult) {
             Transcript.put("t"+ticket,chinese,shown,SystemClock.elapsedRealtime());
             TranslationStats.record(this,effectiveMode,SystemClock.elapsedRealtime()-startedAt);
+            th.hansub.live.data.History.record(this,"audio",chinese,shown);
         }
     }
 
@@ -803,8 +804,9 @@ public class LiveTranslateService extends Service implements RecognitionListener
                     getSharedPreferences("hansub",MODE_PRIVATE).getFloat("overlay_scale",1f)));
             overlay.setPadding(dp(12),dp(6),dp(12),dp(10));
             // Plain background: one flat, mostly opaque dark colour. No gradient, no glow.
+            android.content.SharedPreferences subPrefs=getSharedPreferences("hansub",MODE_PRIVATE);
             GradientDrawable plain=new GradientDrawable();
-            plain.setColor(0xE0101012);
+            plain.setColor((th.hansub.live.overlay.SubtitleFit.alpha(subPrefs)<<24)|0x101012);
             plain.setCornerRadius(dp(12));
             overlay.setBackground(plain);
             // Top row: smaller (A-), a grip for dragging, larger (A+).
@@ -826,8 +828,10 @@ public class LiveTranslateService extends Service implements RecognitionListener
             thView=new TextView(this);
             thView.setGravity(Gravity.CENTER);
             thView.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-            thView.setMaxLines(3);
+            thView.setMaxLines(th.hansub.live.overlay.SubtitleFit.lines(subPrefs));
             thView.setTextColor(0xFFFFFFFF);
+            th.hansub.live.overlay.SubtitleFit.watch(thView,()->16f*overlayScale,th.hansub.live.overlay.SubtitleFit.lines(subPrefs));
+            if (!subPrefs.getBoolean("sub_bilingual",true)) zhView.setVisibility(View.GONE);
             LinearLayout.LayoutParams thaiParams=new LinearLayout.LayoutParams(-1,-2);
             thaiParams.topMargin=dp(2);
             overlay.addView(thView,thaiParams);

@@ -54,6 +54,42 @@ public class AdvancedActivity extends Activity {
             });
         });
 
+        screen.section("วัดคุณภาพ OCR และคำแปล");
+        Ui.Group quality = screen.group();
+        Ui.Row bench = quality.row(IconView.PULSE, "ชุดทดสอบจีนไทย 100 ประโยค", "วัด chrF ของคำแปล CER ของ OCR และเวลา ใช้เวลาราว 2 ถึง 4 นาที");
+        android.widget.TextView benchResult = Glass.text(this, "", 12, Glass.TEXT2, false);
+        benchResult.setTextIsSelectable(true);
+        benchResult.setTypeface(android.graphics.Typeface.MONOSPACE);
+        benchResult.setPadding(Glass.dp(this, 16), 0, Glass.dp(this, 16), 0);
+        screen.add(benchResult, 8);
+        bench.onTap(v -> {
+            if (getSharedPreferences("hansub", MODE_PRIVATE).getBoolean("running", false)
+                    || th.hansub.live.capture.LiveScreenService.active()) {
+                screen.notice.show("หยุดการแปลก่อนวัดผล");
+                return;
+            }
+            bench.setEnabled(false);
+            bench.value("กำลังวัด");
+            th.hansub.live.diagnostics.QualityBenchmark.run(this, new th.hansub.live.diagnostics.QualityBenchmark.Progress() {
+                @Override public void step(String what) { if (!isDestroyed()) bench.note(what); }
+
+                @Override public void done(String report) {
+                    if (isDestroyed()) return;
+                    benchResult.setText(report);
+                    bench.setEnabled(true);
+                    bench.value("เสร็จ");
+                    bench.note("กดค้างที่ผลเพื่อคัดลอก ส่งให้ผู้พัฒนาได้ ไม่มีข้อความส่วนตัว");
+                }
+            });
+        });
+        screen.footnote("ประโยคชุดนี้เขียนขึ้นเองสำหรับโปรเจกต์ ใช้วัดเทียบรุ่นต่อรุ่น คะแนนอัตโนมัติไม่ใช่การประเมินโดยคน");
+
+        screen.section("แปลหน้าจอครั้งล่าสุด");
+        Ui.Group live = screen.group();
+        String metrics = th.hansub.live.capture.LiveScreenService.lastMetrics;
+        live.row(IconView.SCREEN, "สถิติเซสชัน", metrics == null || metrics.isEmpty() ? "ยังไม่มีข้อมูล" : metrics);
+        screen.footnote("ตัวเลขเท่านั้น ไม่มีภาพหรือข้อความจากหน้าจอ");
+
         screen.section("เวลาแปลจากการใช้จริง");
         Ui.Group speed = screen.group();
         String[][] names = {{ModelCatalog.FAST, "เร็ว"}, {ModelCatalog.PIVOT, "ผ่านภาษาอังกฤษ"},

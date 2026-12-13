@@ -26,8 +26,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * Shared look for every HanSub screen: "ink and seal". Dark is warm ink with a dusty seal-red accent;
- * light is warm paper with a muted brick accent. Both are soft on the eyes on purpose.
+ * Shared look for every HanSub screen: neutral surfaces with one teal accent (theme tokens). Every page,
+ * dialog and overlay takes its colours from here, so light, dark and system themes stay consistent.
  * Call {@link #apply} at the start of every activity's onCreate, before any view is built.
  * Colour and spring maths here is plain arithmetic, so unit tests can run it without Android.
  * Animation lives in {@link Motion}.
@@ -39,10 +39,10 @@ public final class Glass {
     public static final String PREFS = "hansub_ui", THEME_KEY = "theme";
     public static final String SYSTEM = "system", LIGHT_THEME = "light", DARK_THEME = "dark";
 
-    /** Dark: neutral graphite surfaces with a soft coral accent. */
-    public static final int[] DARK = {0xffe8897b, 0xff0e0f12, 0xff1a1c20, 0xfff2f3f5};
-    /** Light: near-white page, white cards, a calm red accent. */
-    public static final int[] LIGHT_SET = {0xffc4503f, 0xfff4f4f6, 0xffffffff, 0xff15161a};
+    /** Dark: neutral graphite surfaces with a soft teal accent. */
+    public static final int[] DARK = {0xff5cc8b8, 0xff0e0f12, 0xff1a1c20, 0xfff2f3f5};
+    /** Light: near-white page, white cards, a deep teal accent that keeps white text readable. */
+    public static final int[] LIGHT_SET = {0xff0f766e, 0xfff4f4f6, 0xffffffff, 0xff15161a};
 
     public static boolean LIGHT;
     /** The four base colours: accent, page, panel, text. */
@@ -63,7 +63,7 @@ public final class Glass {
         ACCENT = p[0]; BG = p[1]; PANEL = p[2]; TEXT = p[3];
         ACCENT_HI = mix(ACCENT, WHITE, 0.14f);
         ACCENT_LO = mix(ACCENT, BLACK, 0.10f);
-        ON_ACCENT = light ? WHITE : 0xff230d09;
+        ON_ACCENT = light ? WHITE : 0xff04211e;
         ACCENT_SOFT = alpha(ACCENT, light ? 0x1a : 0x24);
         TEXT2 = alpha(TEXT, light ? 0xb3 : 0xb0);
         TEXT3 = alpha(TEXT, light ? 0x8f : 0x85);
@@ -75,7 +75,7 @@ public final class Glass {
         TINT_TOP = PANEL;
         TINT_BOTTOM = PANEL;
         GOOD = light ? 0xff1f7a4d : 0xff7fd3a1;
-        ACCENT_INK = light ? 0xffb03e2d : ACCENT;
+        ACCENT_INK = light ? 0xff0b5f58 : ACCENT;
         WARN = light ? 0xffa0521f : 0xfff0b27f;
         LINE = light ? alpha(BLACK, 0x12) : alpha(WHITE, 0x12);
     }
@@ -293,6 +293,8 @@ public final class Glass {
     }
 
     /** Button with a glass background: no Material shadow, dims when disabled, presses in on touch. */
+    // Plain framework widgets throughout (no AppCompat dependency); the glass background replaces any tinting.
+    @android.annotation.SuppressLint("AppCompatCustomView")
     public static final class Btn extends Button {
         public Btn(Context c) {
             super(c);
