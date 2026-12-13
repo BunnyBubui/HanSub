@@ -293,6 +293,8 @@ public final class Glass {
     }
 
     /** Button with a glass background: no Material shadow, dims when disabled, presses in on touch. */
+    // Plain framework widgets throughout (no AppCompat dependency); the glass background replaces any tinting.
+    @android.annotation.SuppressLint("AppCompatCustomView")
     public static final class Btn extends Button {
         public Btn(Context c) {
             super(c);

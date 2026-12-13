@@ -707,6 +707,8 @@ public final class ImageTranslateActivity extends Activity {
      * The preview. Dragging a finger draws a selection; when the finger lifts, only that part is read.
      * The selection is kept in picture pixels, so it stays right when the numbered preview replaces the picture.
      */
+    // The app uses plain framework widgets throughout (no AppCompat dependency), so AppCompat's tinting is not wanted.
+    @android.annotation.SuppressLint("AppCompatCustomView")
     private final class CropView extends ImageView {
         private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint shade = new Paint();

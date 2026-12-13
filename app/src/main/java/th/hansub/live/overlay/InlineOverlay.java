@@ -202,11 +202,14 @@ public final class InlineOverlay {
     private final class Layer extends View {
         private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF edge = new RectF();
+        private final DashPathEffect dash;
         private long lastFrame;
 
         Layer(Context c) {
             super(c);
             line.setStyle(Paint.Style.STROKE);
+            float d = c.getResources().getDisplayMetrics().density;
+            dash = new DashPathEffect(new float[]{8 * d, 8 * d}, 0);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
@@ -253,7 +256,7 @@ public final class InlineOverlay {
                 a = glow == GLOW_PAUSED ? 70 : 130;
             }
             line.setAlpha(a);
-            line.setPathEffect(glow == GLOW_PAUSED ? new DashPathEffect(new float[]{8 * d, 8 * d}, 0) : null);
+            line.setPathEffect(glow == GLOW_PAUSED ? dash : null);
             edge.set(w / 2, w / 2, getWidth() - w / 2, getHeight() - w / 2);
             float r = 22f * d;
             canvas.drawRoundRect(edge, r, r, line);

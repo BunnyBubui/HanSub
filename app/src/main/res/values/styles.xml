@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Graphite, the same dark theme as the Lumora camera app: near-black page, orange accent. -->
+    <!-- Near-black window behind the pages; every page draws its own theme colours from Glass. Teal accent. -->
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#5CC8B8</item>
@@ -8,6 +8,5 @@
         <item name="android:statusBarColor">#0A0A0B</item>
         <item name="android:navigationBarColor">#0A0A0B</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>
