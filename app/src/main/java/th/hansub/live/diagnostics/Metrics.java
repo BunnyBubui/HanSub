@@ -35,6 +35,22 @@ public final class Metrics {
         return row[h.length] / (double) r.length;
     }
 
+    /** Share of reference characters that appear, in order, in the hypothesis (LCS / reference length). */
+    public static double charRecall(String reference, String hypothesis) {
+        int[] r = chars(reference), h = chars(hypothesis);
+        if (r.length == 0) return 1;
+        int[] prev = new int[h.length + 1], cur = new int[h.length + 1];
+        for (int i = 1; i <= r.length; i++) {
+            for (int j = 1; j <= h.length; j++) {
+                cur[j] = r[i - 1] == h[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+            }
+            int[] t = prev;
+            prev = cur;
+            cur = t;
+        }
+        return prev[h.length] / (double) r.length;
+    }
+
     /**
      * Corpus-level chrF (character n-grams 1..6, β = 2, whitespace removed), 0 to 100. Statistics are summed over
      * all pairs before the score is taken, like sacreBLEU's corpus chrF.

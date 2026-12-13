@@ -34,4 +34,20 @@ public class MetricsTest {
         assertTrue(new SessionMetrics().summary().contains("OCR"));
         assertEquals(Arrays.asList(1), Arrays.asList(1));
     }
+
+    @Test public void recallAndCorpus() throws Exception {
+        assertEquals(1.0, Metrics.charRecall("你好世界", "你好啊世界"), 1e-9);
+        assertEquals(0.5, Metrics.charRecall("你好世界", "世界"), 1e-9);
+        java.nio.file.Path path = java.nio.file.Paths.get("src/main/assets/bench/zh_th_v1.tsv");
+        if (!java.nio.file.Files.exists(path)) path = java.nio.file.Paths.get("app/src/main/assets/bench/zh_th_v1.tsv");
+        String tsv = new String(java.nio.file.Files.readAllBytes(path), "UTF-8");
+        java.util.List<BenchCorpus.Pair> pairs = BenchCorpus.parse(tsv);
+        assertEquals("the evaluation set has 100 pairs", 100, pairs.size());
+        assertEquals(6, BenchCorpus.categories(pairs).size());
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (BenchCorpus.Pair p : pairs) {
+            assertTrue("unique id " + p.id, ids.add(p.id));
+            assertTrue(th.hansub.live.translation.LanguageRouter.readable(p.source, "zh"));
+        }
+    }
 }
