@@ -40,6 +40,17 @@ jobs:
           python -m unittest -v test_translation
       - name: Android unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Unit test summary as annotation
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          t = f = e = s = 0
+          for path in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
+              r = ET.parse(path).getroot()
+              t += int(r.get("tests", 0)); f += int(r.get("failures", 0)); e += int(r.get("errors", 0)); s += int(r.get("skipped", 0))
+          print(f"::notice title=Unit tests::{t} tests, {f} failures, {e} errors, {s} skipped")
+          PY
       - name: Android lint (report only)
         run: gradle --no-daemon :app:lintDebug
       - name: Lint summary as annotations
