@@ -30,6 +30,7 @@ public class ModelManagerActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Ui.Screen screen;
     private Card speech, translator;
+    private Ui.Row storageRow;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -41,6 +42,15 @@ public class ModelManagerActivity extends Activity {
         pack(packs, "zh", "ภาษาจีน", "ต้องใช้ทุกโหมด");
         pack(packs, "th", "ภาษาไทย", "ต้องใช้ทุกโหมด");
         pack(packs, "en", "ภาษาอังกฤษ", "ใช้กับโหมดผ่านภาษาอังกฤษและซับอังกฤษ");
+        pack(packs, "ja", "ภาษาญี่ปุ่น", "ไม่บังคับ สำหรับแปลหน้าจอและข้อความญี่ปุ่น");
+        pack(packs, "ko", "ภาษาเกาหลี", "ไม่บังคับ สำหรับแปลหน้าจอและข้อความเกาหลี");
+        screen.footnote("ชุดละประมาณ 30 MB จาก Google ML Kit จัดการโดย ML Kit เอง ตรวจความสมบูรณ์ภายในไม่ได้จากแอปนี้");
+
+        screen.section("อ่านข้อความบนจอ");
+        Ui.Group ocrGroup = screen.group();
+        ocrGroup.row(IconView.SCREEN, "จีนและอักษรละติน", "ML Kit Text Recognition v2 ติดมากับแอป ใช้ออฟไลน์ได้ทันที").value("พร้อม");
+        ocrGroup.row(IconView.SCREEN, "ญี่ปุ่นและเกาหลี", "โหลดผ่าน Google Play services อัตโนมัติเมื่อเลือกภาษานั้นครั้งแรก");
+        screen.footnote("ML Kit ไม่รองรับการอ่านตัวอักษรไทยบนภาพ จึงแปลจากไทยบนหน้าจอไม่ได้ แต่แปลข้อความไทยที่พิมพ์ได้");
 
         screen.section("ถอดเสียงจีน");
         speech = new Card();
@@ -53,6 +63,9 @@ public class ModelManagerActivity extends Activity {
         translator.button.setOnClickListener(v -> onMtButton());
         screen.add(translator.view, 8);
         screen.footnote(memoryNote());
+        screen.footnote("ที่มาและสัญญาอนุญาต SenseVoice และ Zipformer ผ่าน sherpa-onnx (Apache 2.0) Hy-MT2 จาก Tencent ตามสัญญาของ Tencent "
+                + "ไฟล์ที่โหลดเองตรวจ SHA-256 ก่อนใช้ทุกครั้ง");
+        storageRow = screen.group().row(IconView.FILE, "พื้นที่ว่างในเครื่อง", null);
         screen.footnote("Powered by Google Translate");
 
         screen.tabs(Ui.TAB_MODELS);
@@ -76,7 +89,7 @@ public class ModelManagerActivity extends Activity {
                     installed.clear();
                     for (TranslateRemoteModel m : models) installed.add(m.getLanguage());
                     boolean running = running();
-                    for (String lang : new String[]{"zh", "th", "en"}) {
+                    for (String lang : new String[]{"zh", "th", "en", "ja", "ko"}) {
                         if (working.contains(lang)) continue;
                         boolean present = installed.contains(lang);
                         Ui.Row r = packRows.get(lang);
@@ -108,7 +121,9 @@ public class ModelManagerActivity extends Activity {
                     .addOnSuccessListener(v -> done(lang, null))
                     .addOnFailureListener(e -> done(lang, "ลบไม่สำเร็จ " + e.getClass().getSimpleName()));
         } else {
-            manager.download(model, new DownloadConditions.Builder().build())
+            DownloadConditions.Builder conditions = new DownloadConditions.Builder();
+            if (getSharedPreferences("hansub", MODE_PRIVATE).getBoolean("wifi_only", false)) conditions.requireWifi();
+            manager.download(model, conditions.build())
                     .addOnSuccessListener(v -> done(lang, null))
                     .addOnFailureListener(e -> done(lang, "ดาวน์โหลดไม่สำเร็จ " + e.getClass().getSimpleName()));
         }
@@ -166,6 +181,33 @@ public class ModelManagerActivity extends Activity {
         }
     }
 
+    /** True when the phone has room for a download of about {@code mb}, with a margin; tells the person otherwise. */
+    private boolean room(long mb) {
+        long free = getFilesDir().getUsableSpace() / 1048576;
+        if (free < mb + mb / 5 + 100) {
+            screen.notice.show("พื้นที่ว่างไม่พอ ต้องการประมาณ " + (mb + mb / 5 + 100) + " MB มีอยู่ " + free + " MB");
+            return false;
+        }
+        if (getSharedPreferences("hansub", MODE_PRIVATE).getBoolean("wifi_only", false) && metered()) {
+            screen.notice.show("ตั้งให้โหลดผ่าน Wi-Fi เท่านั้น ต่อ Wi-Fi ก่อน หรือปิดตัวเลือกนี้ในหน้าตั้งค่า");
+            return false;
+        }
+        return true;
+    }
+
+    private boolean metered() {
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        return cm == null || cm.isActiveNetworkMetered();
+    }
+
+    private void refreshStorage() {
+        if (storageRow == null) return;
+        long free = getFilesDir().getUsableSpace() / 1048576;
+        long used = (LocalModels.sizeOnDisk(this) + LocalModels.zipSizeOnDisk(this) + TranslatorModel.sizeOnDisk(this)) / 1048576;
+        storageRow.value(free >= 1024 ? String.format(java.util.Locale.US, "%.1f GB", free / 1024.0) : free + " MB");
+        storageRow.note("โมเดลของ HanSub ใช้ " + used + " MB");
+    }
+
     private void onSpeechButton() {
         if (LocalModels.state == LocalModels.RUNNING) {
             LocalModels.cancel();
@@ -174,16 +216,19 @@ public class ModelManagerActivity extends Activity {
                 LocalModels.deleteZip(this);
                 screen.notice.show("ลบ Zipformer-CTC แล้ว");
             } else {
+                if (!room(300)) return;
                 LocalModels.downloadZip(this);
                 screen.notice.show("เริ่มดาวน์โหลด แนะนำให้ใช้ Wi-Fi");
             }
         } else if (LocalModels.ready(this) && !LocalModels.speakerReady(this)) {
+            if (!room(30)) return;
             LocalModels.download(this);
             screen.notice.show("กำลังโหลดตัวแยกเสียงผู้พูด");
         } else if (LocalModels.ready(this)) {
             LocalModels.delete(this);
             screen.notice.show("ลบโมเดลถอดเสียงแล้ว");
         } else {
+            if (!room(400)) return;
             LocalModels.download(this);
             screen.notice.show("เริ่มดาวน์โหลด แนะนำให้ใช้ Wi-Fi");
         }
@@ -234,6 +279,7 @@ public class ModelManagerActivity extends Activity {
             TranslatorModel.delete(this);
             screen.notice.show("ลบโมเดล Hy-MT2 แล้ว");
         } else {
+            if (!room(1200)) return;
             TranslatorModel.download(this);
             screen.notice.show("เริ่มดาวน์โหลด ไฟล์ใหญ่ ควรใช้ Wi-Fi");
         }
@@ -271,7 +317,9 @@ public class ModelManagerActivity extends Activity {
     }
 
     private boolean running() {
-        return getSharedPreferences("hansub", MODE_PRIVATE).getBoolean("running", false);
+        // A model is never deleted while a session that may be using it runs.
+        return getSharedPreferences("hansub", MODE_PRIVATE).getBoolean("running", false)
+                || th.hansub.live.capture.LiveScreenService.active() || th.hansub.live.capture.CaptureService.active;
     }
 
     @Override protected void onResume() {
@@ -279,6 +327,7 @@ public class ModelManagerActivity extends Activity {
         refreshPacks();
         refreshSpeech();
         refreshMt();
+        refreshStorage();
     }
 
     @Override protected void onPause() {

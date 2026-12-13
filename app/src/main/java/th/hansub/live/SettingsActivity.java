@@ -16,7 +16,7 @@ import android.speech.SpeechRecognizer;
 public class SettingsActivity extends Activity {
     private Ui.Screen screen;
     private Exporter exporter;
-    private Ui.Row exportRow, cloudRow, updateRow;
+    private Ui.Row exportRow, cloudRow, updateRow, historyRow;
     private Ui.Choice modes, paths, engines, speech;
     private boolean updateAvailable;
 
@@ -86,6 +86,30 @@ public class SettingsActivity extends Activity {
         cloudRow = extra.row(IconView.CLOUD, "เซิร์ฟเวอร์คลาวด์และชื่อตัวละคร", null).chevron();
         cloudRow.onTap(v -> Ui.push(this, new Intent(this, CloudActivity.class)));
 
+        // Screen translation
+        screen.section("แปลบนหน้าจอ");
+        Ui.Group overlayGroup = screen.group();
+        overlayGroup.choice(new String[][]{{"คำแปลอย่างเดียว", null}, {"สองภาษา", "ต้นฉบับตัวเล็กเหนือคำแปล"}},
+                Math.min(1, prefs().getInt("overlay_view", 0)), i -> {
+                    prefs().edit().putInt("overlay_view", i).apply();
+                    screen.notice.show("มีผลเมื่อเริ่มแปลครั้งถัดไป หรือกดปุ่มรูปตาบนแถบลอย");
+                });
+        Ui.Group look2 = screen.group();
+        segmentRow(look2, "ความทึบกล่องคำแปล", new String[]{"70%", "85%", "100%"}, new int[]{70, 85, 100}, "overlay_opacity", 92);
+        segmentRow(look2, "ขนาดตัวอักษร", new String[]{"เล็ก", "กลาง", "ใหญ่"}, new int[]{85, 100, 120}, "overlay_text", 100);
+        look2.toggle("เส้นขอบหน้าจอระหว่างแปล", "บอกว่ากำลังแปลอยู่ จางลงเมื่อพัก ปิดได้",
+                prefs().getBoolean("edge_glow", true), on -> saved("edge_glow", on));
+        screen.footnote("ถ้าปิดภาพเคลื่อนไหวในตั้งค่าของเครื่อง เส้นขอบและคำแปลจะขึ้นทันทีโดยไม่เคลื่อนไหว");
+
+        screen.section("ซับลอย");
+        Ui.Group subs = screen.group();
+        segmentRow(subs, "ขนาดตัวอักษร", new String[]{"เล็ก", "กลาง", "ใหญ่"}, new int[]{85, 100, 120}, "sub_text", 100);
+        segmentRow(subs, "ความทึบพื้นหลัง", new String[]{"60%", "80%", "95%"}, new int[]{60, 80, 95}, "sub_opacity", 88);
+        segmentRow(subs, "จำนวนบรรทัดคำแปล", new String[]{"2", "3", "4"}, new int[]{2, 3, 4}, "sub_lines", 3);
+        subs.toggle("แสดงต้นฉบับในซับเสียง", "ซับจากจอแสดงเฉพาะไทยเสมอ เพื่อไม่ให้อ่านซับของตัวเองซ้ำ",
+                prefs().getBoolean("sub_bilingual", true), on -> saved("sub_bilingual", on));
+        screen.footnote("ซับยาวจะย่อตัวอักษรก่อน ถ้ายังไม่พอจะเพิ่มบรรทัด ไม่ตัดข้อความทิ้ง ลากซับขึ้นลงเพื่อย้ายตำแหน่ง");
+
         // Sound
         screen.section("แหล่งเสียง");
         Ui.Group pathGroup = screen.group();
@@ -149,8 +173,19 @@ public class SettingsActivity extends Activity {
         exportRow.onTap(v -> exporter.open());
         tools.row(IconView.PULSE, "ตรวจสอบระบบ", "สิทธิ์ โมเดล และแบตเตอรี่").chevron()
                 .onTap(v -> Ui.push(this, new Intent(this, DiagnosticsActivity.class)));
-        tools.row(IconView.CHIP, "ทดสอบและสถิติความเร็ว", "เทียบโหมดแปลบนเครื่องนี้").chevron()
+        tools.row(IconView.CHIP, "ทดสอบและสถิติความเร็ว", "เทียบโหมดแปลและวัดคุณภาพบนเครื่องนี้").chevron()
                 .onTap(v -> Ui.push(this, new Intent(this, AdvancedActivity.class)));
+        tools.row(IconView.BOOK, "คำศัพท์และชื่อเฉพาะ", "ใช้กับทุกโหมด").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, GlossaryActivity.class)));
+        historyRow = tools.row(IconView.CLOCK, "ประวัติการแปล", "เก็บในเครื่อง เปิดหรือปิดได้").chevron();
+        historyRow.onTap(v -> Ui.push(this, new Intent(this, HistoryActivity.class)));
+        tools.row(IconView.SHIELD, "คู่มือเริ่มใช้งาน", "สิทธิ์ที่ใช้และเหตุผล ทีละขั้น").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, OnboardingActivity.class)));
+
+        screen.section("การดาวน์โหลด");
+        Ui.Group dl = screen.group();
+        dl.toggle("โหลดชุดภาษาผ่าน Wi-Fi เท่านั้น", "ชุดภาษาของ ML Kit ประมาณ 30 MB ต่อภาษา",
+                prefs().getBoolean("wifi_only", false), on -> saved("wifi_only", on));
 
         // About
         screen.section("เกี่ยวกับ");
@@ -161,6 +196,26 @@ public class SettingsActivity extends Activity {
             updateRow.onTap(v -> onUpdate());
         }
         screen.footnote("Powered by Google Translate");
+        screen.footnote("แปลในเครื่องด้วย Google ML Kit โมเดลถอดเสียง sherpa-onnx และ Hy-MT2 รายละเอียดสัญญาอนุญาตอยู่ในเอกสาร THIRD_PARTY_NOTICES ของโปรเจกต์");
+    }
+
+    /** A titled segmented control stored as an int preference; picks the nearest option for older values. */
+    private void segmentRow(Ui.Group g, String title, String[] labels, int[] values, String key, int fallback) {
+        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+        row.setOrientation(android.widget.LinearLayout.VERTICAL);
+        row.setPadding(Glass.dp(this, 16), Glass.dp(this, 12), Glass.dp(this, 16), Glass.dp(this, 14));
+        row.addView(Glass.text(this, title, 16, Glass.TEXT, false));
+        int current = prefs().getInt(key, fallback), at = 0;
+        for (int i = 1; i < values.length; i++) if (Math.abs(values[i] - current) < Math.abs(values[at] - current)) at = i;
+        Ui.Segmented seg = new Ui.Segmented(this, labels, at);
+        seg.onPick(i -> {
+            prefs().edit().putInt(key, values[i]).apply();
+            screen.notice.show("มีผลเมื่อเริ่มแปลครั้งถัดไป");
+        });
+        android.widget.LinearLayout.LayoutParams sp = new android.widget.LinearLayout.LayoutParams(-1, Glass.dp(this, 44));
+        sp.topMargin = Glass.dp(this, 10);
+        row.addView(seg, sp);
+        g.add(row);
     }
 
     private void saved(String key, boolean on) {
@@ -171,6 +226,7 @@ public class SettingsActivity extends Activity {
     private void refresh() {
         if (exportRow != null) exportRow.value(Transcript.size() == 0 ? "" : Transcript.size() + " บรรทัด");
         if (cloudRow != null) cloudRow.value(prefs().getString("proxy_url", "").isEmpty() ? "ยังไม่ได้ตั้ง" : "ตั้งแล้ว");
+        if (historyRow != null) historyRow.value(th.hansub.live.data.History.enabled(this) ? "เปิด" : "ปิด");
     }
 
     private void onUpdate() {

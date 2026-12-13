@@ -76,6 +76,12 @@ public final class ImageTranslateActivity extends Activity {
     private Bitmap image;
     private File snapshot;
     private final List<String[]> blocks = new ArrayList<>();
+    private Ui.Row viewRow;
+    private boolean translatedView;
+    /** What the last read used, for drawing the translated picture: the picture, the blocks and the crop. */
+    private Bitmap lastSource;
+    private List<Text.TextBlock> lastFound;
+    private Rect lastCrop;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -104,7 +110,14 @@ public final class ImageTranslateActivity extends Activity {
             preview.clearSelection();
             recognize();
         });
+        viewRow = tools.row(IconView.EYE, "ดูภาพแบบแปลแล้ว", "วางคำแปลทับตำแหน่งข้อความในภาพ");
+        viewRow.onTap(v -> {
+            translatedView = !translatedView;
+            viewRow.title.setText(translatedView ? "ดูภาพต้นฉบับ" : "ดูภาพแบบแปลแล้ว");
+            refreshPreview();
+        });
         tools.row(IconView.COPY, "คัดลอกคำแปลทั้งหมด", null).onTap(v -> copyAll());
+        tools.row(IconView.SHARE, "แชร์คำแปล", "ส่งข้อความที่แปลแล้วไปยังแอปอื่น").onTap(v -> shareAll());
         add(column, tools, 14);
 
         Glass.Btn snap = Ui.secondary(this, "จับหน้าจอ");
@@ -418,7 +431,11 @@ public final class ImageTranslateActivity extends Activity {
                     : "ไม่พบข้อความในภาพ ลองหมุนภาพ หรือใช้ภาพที่ตัวอักษรใหญ่และชัดขึ้น");
             return;
         }
+        lastSource = source;
+        lastFound = found;
+        lastCrop = crop;
         markBoxes(source, found, crop);
+        if (translatedView) refreshPreview();
         int chinese = 0;
         for (int i = 0; i < found.size(); i++) {
             String original = found.get(i).getText().trim();
@@ -465,6 +482,8 @@ public final class ImageTranslateActivity extends Activity {
                 if (error == null && thai != null) {
                     row[1] = thai;
                     target.setText(thai);
+                    th.hansub.live.data.History.record(this, "image", row[0], thai);
+                    if (translatedView) refreshPreview();
                 } else {
                     target.setText("แปลไม่สำเร็จ");
                 }
@@ -486,6 +505,8 @@ public final class ImageTranslateActivity extends Activity {
             if (error == null && thai != null) {
                 row[1] = thai;
                 target.setText(thai);
+                th.hansub.live.data.History.record(this, "image", row[0], thai);
+                if (translatedView) refreshPreview();
             } else {
                 target.setText("แปลไม่สำเร็จ");
             }
@@ -558,6 +579,62 @@ public final class ImageTranslateActivity extends Activity {
         card.setContentDescription("ช่อง " + number + " กดค้างเพื่อคัดลอก");
         add(results, card, 8);
         return thai;
+    }
+
+    /** Shows either the picture with numbered boxes, or the picture with each translation drawn over its text. */
+    private void refreshPreview() {
+        if (lastSource == null || lastFound == null || lastSource.isRecycled()) return;
+        if (!translatedView) {
+            markBoxes(lastSource, lastFound, lastCrop);
+            return;
+        }
+        Bitmap out;
+        try {
+            out = lastSource.copy(Bitmap.Config.ARGB_8888, true);
+        } catch (OutOfMemoryError e) {
+            return;
+        }
+        if (out == null) return;
+        Canvas canvas = new Canvas(out);
+        th.hansub.live.overlay.TranslationPainter painter = new th.hansub.live.overlay.TranslationPainter(this);
+        painter.setTheme(Glass.LIGHT, Glass.ACCENT);
+        painter.setStyle(0.96f, 1f);
+        int shownWidth = Math.max(1, preview.getWidth() - preview.getPaddingLeft() - preview.getPaddingRight());
+        // The picture is drawn smaller on screen than its pixels; scale text so it reads like normal text there.
+        painter.setPixelScale(this, out.getWidth() / (float) shownWidth);
+        for (int i = 0; i < lastFound.size() && i < blocks.size(); i++) {
+            String thai = blocks.get(i)[1];
+            Rect r = lastFound.get(i).getBoundingBox();
+            if (r == null || thai == null || thai.isEmpty()) continue;
+            Rect at = new Rect(r);
+            if (lastCrop != null) at.offset(lastCrop.left, lastCrop.top);
+            th.hansub.live.overlay.TranslationPainter.Laid laid = painter.layout(
+                    new th.hansub.live.tracking.Box(at.left, at.top, at.right, at.bottom), thai, null, out.getWidth(), out.getHeight());
+            painter.draw(canvas, laid, 1f);
+        }
+        preview.setImageBitmap(out);
+        Object old = preview.getTag();
+        if (old instanceof Bitmap && old != out && old != lastSource) ((Bitmap) old).recycle();
+        preview.setTag(out);
+    }
+
+    private void shareAll() {
+        StringBuilder out = new StringBuilder();
+        for (String[] row : blocks) {
+            if (row[1].isEmpty()) continue;
+            if (out.length() > 0) out.append("\n\n");
+            out.append(row[1]);
+        }
+        if (out.length() == 0) {
+            notice.show("ยังไม่มีคำแปล");
+            return;
+        }
+        try {
+            startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, out.toString()), "แชร์คำแปล"));
+        } catch (RuntimeException e) {
+            notice.show("แชร์ไม่ได้");
+        }
     }
 
     private void copyAll() {

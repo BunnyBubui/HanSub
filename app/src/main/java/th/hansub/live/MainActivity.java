@@ -70,7 +70,16 @@ public class MainActivity extends Activity {
         refreshPermissionRows(false);
         if (state == null) {
             screen.reveal();
-            handler.postDelayed(this::firstRunPermissions, Motion.reduced(this) ? 300 : 900);
+            if (!prefs().getBoolean(OnboardingActivity.DONE, false)) {
+                if (prefs().getBoolean("perm_prompted", false)) {
+                    // Updated from a version without the guide: the person has already set things up.
+                    prefs().edit().putBoolean(OnboardingActivity.DONE, true).apply();
+                } else {
+                    startActivity(new Intent(this, OnboardingActivity.class));
+                }
+            } else {
+                handler.postDelayed(this::firstRunPermissions, Motion.reduced(this) ? 300 : 900);
+            }
             silentUpdateCheck();
         }
     }
@@ -120,7 +129,22 @@ public class MainActivity extends Activity {
         screen.add(statusWrap, 18);
         screen.add(captionStrip(), 10);
 
-        screen.section("แปลจากอะไร");
+        screen.section("แปลบนหน้าจอ");
+        LinearLayout modesRow = new LinearLayout(this);
+        String[][] modeCards = {{"SCREEN", "ทั้งหน้าจอ"}, {"SCROLL", "เลื่อนอ่าน"}, {"REGION", "เฉพาะพื้นที่"}};
+        int[] modeIcons = {IconView.SCREEN, IconView.SCROLL, IconView.FRAME};
+        for (int i = 0; i < modeCards.length; i++) {
+            String id = modeCards[i][0];
+            LinearLayout card = tile(modeIcons[i], modeCards[i][1]);
+            card.setOnClickListener(v -> Ui.push(this, new Intent(this, LiveActivity.class).putExtra(LiveActivity.EXTRA_MODE, id)));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(96), 1f);
+            if (i > 0) p.leftMargin = dp(8);
+            modesRow.addView(card, p);
+        }
+        screen.add(modesRow, 8);
+        screen.footnote("วางคำแปลทับข้อความในแอปอื่น เช่น เว็บ การ์ตูน แชต เอกสาร");
+
+        screen.section("ซับและเสียง");
         LinearLayout row = new LinearLayout(this);
         sources.add(new SourceCard(SRC_PLAYBACK, IconView.SPEAKER, "เสียงในเครื่อง"));
         sources.add(new SourceCard(SRC_MIC, IconView.MIC, "ไมโครโฟน"));
@@ -141,11 +165,17 @@ public class MainActivity extends Activity {
         Ui.Group tools = screen.group();
         tools.row(IconView.IMAGE, "แปลภาพ", "รูปจากเครื่องหรือภาพหน้าจอ").chevron()
                 .onTap(v -> Ui.push(this, new Intent(this, ImageTranslateActivity.class)));
+        tools.row(IconView.TEXT, "แปลข้อความ", "พิมพ์ วาง หรือแชร์ข้อความ").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, TextTranslateActivity.class)));
+        tools.row(IconView.BOOK, "คำศัพท์และชื่อเฉพาะ", "ชื่อตัวละคร สถานที่ คำเรียกญาติ").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, GlossaryActivity.class)));
+        tools.row(IconView.CLOCK, "ประวัติการแปล", "ปิดไว้เป็นค่าเริ่มต้น").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, HistoryActivity.class)));
         exportRow = tools.row(IconView.SHARE, "ส่งออกซับ", "บันทึกข้อความที่แปลแล้วเป็นไฟล์").chevron();
         exportRow.onTap(v -> exporter.open());
         permRow = tools.row(IconView.SHIELD, "สิทธิ์การใช้งาน", "ไมโครโฟน แสดงทับแอปอื่น การแจ้งเตือน").chevron();
         permRow.onTap(v -> openPermissions(false));
-        screen.footnote("ไม่เก็บประวัติ ข้อความอยู่ในหน่วยความจำจนกว่าจะเริ่มรอบใหม่ และออกจากเครื่องเมื่อคุณส่งออกเองเท่านั้น");
+        screen.footnote("ภาพหน้าจอและเสียงไม่ถูกบันทึก ประวัติปิดไว้จนกว่าคุณจะเปิด ข้อความออกจากเครื่องเมื่อคุณส่งออกหรือเปิดโหมดคลาวด์เองเท่านั้น");
 
         toggle = Glass.action(this, IconView.PLAY, "เริ่มแปลสด", Glass.ACCENT, Glass.ON_ACCENT);
         toggle.setOnClickListener(v -> onPrimary());
@@ -180,6 +210,32 @@ public class MainActivity extends Activity {
         Ui.Row r = g.row(IconView.ALERT, "ต้องโหลดโมเดลก่อนใช้ครั้งแรก", "โหลดครั้งเดียว ใช้ออฟไลน์ได้").chevron();
         r.onTap(v -> Ui.tab(this, Ui.TAB_MODELS));
         return g;
+    }
+
+    /** A tile that opens a page: icon above a label, same shape as the source cards. */
+    private LinearLayout tile(int iconKind, String name) {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        view.setGravity(Gravity.CENTER);
+        view.setClickable(true);
+        view.setPadding(dp(6), dp(8), dp(6), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(16));
+        bg.setColor(Glass.PANEL);
+        bg.setStroke(Math.max(1, dp(0.8f)), Glass.LINE);
+        view.setBackground(bg);
+        IconView icon = new IconView(this, iconKind);
+        icon.setWeight(1.9f);
+        icon.setTint(Glass.ACCENT_INK);
+        view.addView(icon, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        TextView label = Glass.text(this, name, 14, Glass.TEXT, false);
+        label.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.topMargin = dp(8);
+        view.addView(label, lp);
+        view.setContentDescription("แปล" + name);
+        Motion.touchable(view);
+        return view;
     }
 
     /** One of the three "translate from" cards. */
@@ -432,8 +488,10 @@ public class MainActivity extends Activity {
         if (status == null) return;
         refreshExport();
         boolean active = isRunning();
-        status.setText(active ? "กำลังฟังและแปล" : "พร้อมเริ่มแปล");
-        statusDot.setBackground(Glass.oval(active ? Glass.GOOD : Glass.TEXT3));
+        boolean screenSession = th.hansub.live.capture.LiveScreenService.active();
+        status.setText(active ? "กำลังฟังและแปล" : screenSession
+                ? "แปลหน้าจอ " + th.hansub.live.capture.LiveScreenService.current.label() : "พร้อมเริ่มแปล");
+        statusDot.setBackground(Glass.oval(active || screenSession ? Glass.GOOD : Glass.TEXT3));
         boolean need = !active && needsModel();
         boolean wasShown = modelCard.getVisibility() == View.VISIBLE;
         if (need != wasShown) {
@@ -506,7 +564,8 @@ public class MainActivity extends Activity {
     }
 
     private void startTranslation() {
-        if (th.hansub.live.capture.CaptureService.active || th.hansub.live.capture.SnapshotService.active) {
+        if (th.hansub.live.capture.CaptureService.active || th.hansub.live.capture.SnapshotService.active
+                || th.hansub.live.capture.LiveScreenService.active()) {
             screen.notice.show("หยุดการแปลซับบนจอก่อน แล้วค่อยเริ่มแปลเสียง");
             return;
         }

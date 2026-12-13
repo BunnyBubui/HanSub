@@ -16,7 +16,9 @@ public final class IconView extends View {
     public static final int MIC = 0, WINDOW = 1, BELL = 2, CHECK = 3, PLAY = 4, STOP = 5, TRANSLATE = 6,
             SHIELD = 7, CHEVRON = 8, CHIP = 9, UPDATE = 10, MOON = 11, SUN = 12, IMAGE = 13, FRAME = 14, BACK = 15,
             SPEAKER = 16, SLIDERS = 17, SHARE = 18, COPY = 19, TRASH = 20, PULSE = 21, ALERT = 22, CAPTIONS = 23,
-            CLOUD = 24, FILE = 25, CLOSE = 26, BATTERY = 27;
+            CLOUD = 24, FILE = 25, CLOSE = 26, BATTERY = 27,
+            PAUSE = 28, EYE = 29, SWAP = 30, REFRESH = 31, TEXT = 32, BOOK = 33, CLOCK = 34, SCROLL = 35, SCREEN = 36,
+            MINUS = 37;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -34,7 +36,7 @@ public final class IconView extends View {
 
     public void setKind(int kind) { this.kind = kind; invalidate(); }
     public void setTint(int tint) { this.tint = tint; invalidate(); }
-    void setWeight(float weight) { this.weight = weight; invalidate(); }
+    public void setWeight(float weight) { this.weight = weight; invalidate(); }
 
     @Override protected void onDraw(Canvas canvas) {
         float s = Math.min(getWidth(), getHeight()) / 24f;
@@ -228,6 +230,51 @@ public final class IconView extends View {
                 path.addRoundRect(new RectF(3f, 8f, 18f, 16f), 2f, 2f, Path.Direction.CW);
                 path.moveTo(21f, 11f); path.lineTo(21f, 13f);
                 path.moveTo(6.5f, 11f); path.lineTo(6.5f, 13f); path.moveTo(9.5f, 11f); path.lineTo(9.5f, 13f);
+                break;
+            case PAUSE:
+                path.moveTo(9f, 6f); path.lineTo(9f, 18f);
+                path.moveTo(15f, 6f); path.lineTo(15f, 18f);
+                break;
+            case EYE:
+                path.moveTo(2.5f, 12f);
+                path.quadTo(12f, 2.5f, 21.5f, 12f);
+                path.quadTo(12f, 21.5f, 2.5f, 12f);
+                path.addCircle(12f, 12f, 3f, Path.Direction.CW);
+                break;
+            case SWAP:
+                path.moveTo(4f, 8.5f); path.lineTo(19f, 8.5f); path.moveTo(15.5f, 5f); path.lineTo(19f, 8.5f); path.lineTo(15.5f, 12f);
+                path.moveTo(20f, 15.5f); path.lineTo(5f, 15.5f); path.moveTo(8.5f, 12f); path.lineTo(5f, 15.5f); path.lineTo(8.5f, 19f);
+                break;
+            case REFRESH:
+                path.addArc(new RectF(4.5f, 4.5f, 19.5f, 19.5f), -60f, 300f);
+                path.moveTo(15.8f, 3.6f); path.lineTo(16.5f, 7.6f); path.lineTo(12.5f, 8.2f);
+                break;
+            case TEXT:
+                path.moveTo(5f, 7f); path.lineTo(5f, 5f); path.lineTo(19f, 5f); path.lineTo(19f, 7f);
+                path.moveTo(12f, 5f); path.lineTo(12f, 19f);
+                path.moveTo(9f, 19f); path.lineTo(15f, 19f);
+                break;
+            case BOOK:
+                path.moveTo(12f, 6.5f); path.quadTo(8f, 4f, 3.5f, 5f); path.lineTo(3.5f, 18.5f); path.quadTo(8f, 17.5f, 12f, 20f);
+                path.quadTo(16f, 17.5f, 20.5f, 18.5f); path.lineTo(20.5f, 5f); path.quadTo(16f, 4f, 12f, 6.5f);
+                path.lineTo(12f, 20f);
+                break;
+            case CLOCK:
+                path.addCircle(12f, 12f, 8.5f, Path.Direction.CW);
+                path.moveTo(12f, 7.5f); path.lineTo(12f, 12f); path.lineTo(15f, 14f);
+                break;
+            case SCROLL:
+                path.addRoundRect(new RectF(6f, 2.5f, 18f, 21.5f), 3f, 3f, Path.Direction.CW);
+                path.moveTo(9f, 8f); path.lineTo(15f, 8f); path.moveTo(9f, 11.5f); path.lineTo(15f, 11.5f);
+                path.moveTo(9.5f, 16f); path.lineTo(12f, 18.5f); path.lineTo(14.5f, 16f);
+                break;
+            case SCREEN:
+                path.addRoundRect(new RectF(6f, 2.5f, 18f, 21.5f), 3f, 3f, Path.Direction.CW);
+                path.moveTo(9f, 7.5f); path.lineTo(15f, 7.5f); path.moveTo(9f, 11f); path.lineTo(15f, 11f);
+                path.moveTo(9f, 14.5f); path.lineTo(13f, 14.5f);
+                break;
+            case MINUS:
+                path.moveTo(6f, 12f); path.lineTo(18f, 12f);
                 break;
             default:
                 break;
