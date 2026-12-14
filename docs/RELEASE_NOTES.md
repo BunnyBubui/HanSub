@@ -1,5 +1,13 @@
 # HanSub Release Notes
 
+## 0.12.0-r1: Ink and Jade skin
+
+- New default look: warm paper and ink grounds with a softer jade accent (light and dark).
+- The classic 0.11 colours stay available: Settings, Appearance, "รูปแบบหน้าตา" (ใหม่ หยก / เดิม).
+- Backup of the classic UI: branch `backup/ui-classic` (commit 3086506) and local tag `backup/ui-classic-0.11.0`.
+- Layout, features and animation timing are unchanged; this release changes colour tokens only. Design canvas: "HanSub UI redesign".
+- Not tested on a device.
+
 ## 0.11.0-r1 (รุ่นทดสอบ, branch `fix/screen-subtitle-history-light-ui`)
 
 applicationId `th.hansub.live` และ preview key เดิม ติดตั้งทับ 0.10.0-r1 ได้ ค่าตั้งและตำแหน่งซับเดิมอยู่ครบ (เพิ่มเฉพาะค่าตั้งใหม่)

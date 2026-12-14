@@ -60,4 +60,26 @@ public class GlassTest {
         assertTrue(Glass.wantsLight("light", true));
         assertTrue(!Glass.wantsLight("dark", false));
     }
+
+    @org.junit.Test public void bothSkinsKeepReadableContrastInBothThemes() {
+        for (boolean jade : new boolean[]{true, false}) {
+            Glass.JADE = jade;
+            for (boolean light : new boolean[]{false, true}) {
+                Glass.set(light);
+                assertTrue(Math.abs(brightness(Glass.ACCENT) - brightness(Glass.ON_ACCENT)) > 100);
+                assertTrue(Math.abs(brightness(Glass.BG) - brightness(Glass.TEXT)) > 160);
+                assertTrue(brightness(Glass.PANEL) != brightness(Glass.BG));
+            }
+        }
+        Glass.JADE = true;
+        Glass.set(false);
+        assertEquals(0xff0f1213, Glass.BG);
+        Glass.set(true);
+        assertEquals(0xff1f7a68, Glass.ACCENT);
+        Glass.JADE = false;
+        Glass.set(true);
+        assertEquals(0xff0f766e, Glass.ACCENT);
+        Glass.JADE = true;
+        Glass.set(false);
+    }
 }

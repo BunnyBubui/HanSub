@@ -59,6 +59,22 @@ public class SettingsActivity extends Activity {
         themeRow.addView(seg, sp);
         look.add(themeRow);
 
+        // Skin: the Ink and Jade look is the default; the classic 0.11 colours stay one tap away.
+        android.widget.LinearLayout skinRow = new android.widget.LinearLayout(this);
+        skinRow.setOrientation(android.widget.LinearLayout.VERTICAL);
+        skinRow.setPadding(Glass.dp(this, 16), Glass.dp(this, 12), Glass.dp(this, 16), Glass.dp(this, 14));
+        skinRow.addView(Glass.text(this, "รูปแบบหน้าตา", 16, Glass.TEXT, false));
+        skinRow.addView(Glass.text(this, "เลือกชุดสีใหม่ หรือกลับไปใช้แบบเดิม", 13, Glass.TEXT3, false));
+        Ui.Segmented skinSeg = new Ui.Segmented(this, new String[]{"ใหม่ หยก", "เดิม"}, Glass.jadeSaved(this) ? 0 : 1);
+        skinSeg.onPick(i -> {
+            Glass.chooseSkin(this, i == 0);
+            screen.root.postDelayed(this::recreate, Motion.reduced(this) ? 0 : 260);
+        });
+        android.widget.LinearLayout.LayoutParams kp = new android.widget.LinearLayout.LayoutParams(-1, Glass.dp(this, 44));
+        kp.topMargin = Glass.dp(this, 10);
+        skinRow.addView(skinSeg, kp);
+        look.add(skinRow);
+
         // Translation
         screen.section("วิธีแปล");
         Ui.Group modeGroup = screen.group();
