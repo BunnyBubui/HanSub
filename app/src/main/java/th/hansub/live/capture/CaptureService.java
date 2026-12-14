@@ -400,7 +400,7 @@ public final class CaptureService extends Service {
             // Export and saved history get every translated line, late ones included, once (a cloud answer replaces the text).
             th.hansub.live.Transcript.put("o"+e.id,e.source(),e.translated(),SystemClock.elapsedRealtime());
             if(recorded.add(e.id))th.hansub.live.data.History.record(this,"subtitle",e.source(),e.translated());
-            if(e.late() && th.hansub.live.subtitle.HistoryPrefs.view(this)==th.hansub.live.subtitle.HistoryPrefs.VIEW_PREVIOUS)renderLive();
+            if(e.late())renderLive();
         }
         if(stopping)main.post(this::refreshDrainNotification);
     }
@@ -424,6 +424,9 @@ public final class CaptureService extends Service {
             for(th.hansub.live.subtitle.SubtitleEvent p:session.previous(th.hansub.live.subtitle.HistoryPrefs.previous(this)))earlier.add(p.translated());
         }
         boolean done=c.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED;
+        // While the new line is still translating, the last finished line stays readable above it, smaller and
+        // separated, so it is clearly the previous line and not the translation of the new one.
+        if(!done && earlier.isEmpty())for(th.hansub.live.subtitle.SubtitleEvent p:session.previous(1))earlier.add(p.translated());
         String thai=done?c.translated():c.status()==th.hansub.live.subtitle.SubtitleEvent.Status.FAILED?"แปลไม่สำเร็จ":"กำลังแปล…";
         subtitles.show(subtitleOverRegions()?"":c.source(),thai,!done,earlier);
     }

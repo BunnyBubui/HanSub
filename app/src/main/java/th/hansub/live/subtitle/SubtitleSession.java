@@ -107,7 +107,7 @@ public final class SubtitleSession {
     private SubtitleEvent current, inFlight;
     private long nextId;
     private int sequence, attempt, streak, config, unseenLate;
-    private boolean draining, closed, paused;
+    private boolean draining, closed, paused, lastWasOld;
 
     public SubtitleSession(Host host, Settings settings) {
         this.host = host;
@@ -162,6 +162,7 @@ public final class SubtitleSession {
         }
         enqueue(e);
         while (queue.size() > settings.queueCap) skip(queue.get(0), "คิวเต็ม");
+        metrics.maxDepth = Math.max(metrics.maxDepth, queue.size());
         changed(e);
         trim();
         live();
@@ -176,7 +177,6 @@ public final class SubtitleSession {
         int at = queue.size();
         while (at > 0 && queue.get(at - 1).sequence > e.sequence) at--;
         queue.add(at, e);
-        metrics.maxDepth = Math.max(metrics.maxDepth, queue.size());
     }
 
     private void skip(SubtitleEvent e, String why) {
@@ -193,13 +193,16 @@ public final class SubtitleSession {
         long age = elapsed() - oldest.queuedAt;
         if (oldest == newest) {
             next = newest;
-        } else if (streak >= settings.fairEvery || age >= settings.maxWaitMs) {
+            streak = 0;
+        } else if (!lastWasOld && (streak >= settings.fairEvery || age >= settings.maxWaitMs)) {
+            // An older line gets a turn, but never two in a row: the line on screen is always next after it.
             next = oldest;
             streak = 0;
         } else {
             next = newest;
             streak++;
         }
+        lastWasOld = next == oldest && oldest != newest;
         queue.remove(next);
         start(next);
     }
