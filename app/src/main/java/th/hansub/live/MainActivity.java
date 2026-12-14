@@ -163,6 +163,8 @@ public class MainActivity extends Activity {
 
         screen.section("เครื่องมืออื่น");
         Ui.Group tools = screen.group();
+        tools.row(IconView.SLIDERS, "ปรับแต่งการแสดงผล", "ซับ คำแปลบนจอ แถบลอย และพรีเซ็ต").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, OverlayStudioActivity.class)));
         tools.row(IconView.IMAGE, "แปลภาพ", "รูปจากเครื่องหรือภาพหน้าจอ").chevron()
                 .onTap(v -> Ui.push(this, new Intent(this, ImageTranslateActivity.class)));
         tools.row(IconView.TEXT, "แปลข้อความ", "พิมพ์ วาง หรือแชร์ข้อความ").chevron()
