@@ -66,7 +66,7 @@ public final class Glass {
         ON_ACCENT = light ? WHITE : 0xff04211e;
         ACCENT_SOFT = alpha(ACCENT, light ? 0x1a : 0x24);
         TEXT2 = alpha(TEXT, light ? 0xb3 : 0xb0);
-        TEXT3 = alpha(TEXT, light ? 0x8f : 0x85);
+        TEXT3 = alpha(TEXT, light ? 0xa3 : 0x85);
         FILL = PANEL;
         FILL_STRONG = light ? 0xffebebef : 0xff25272c;
         FILL_POP = light ? WHITE : 0xff202227;
