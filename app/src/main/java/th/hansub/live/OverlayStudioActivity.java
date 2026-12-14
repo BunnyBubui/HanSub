@@ -38,7 +38,9 @@ import th.hansub.live.studio.StyleKeys;
  */
 public class OverlayStudioActivity extends Activity {
     public static final String EXTRA_TARGET = "target";
-    private static final String[] TABS = {"ตำแหน่ง", "ตัวอักษร", "พื้นผิว", "การเคลื่อนไหว"};
+    /** Opens a tab directly: "history" for the screen-subtitle history settings. */
+    public static final String EXTRA_TAB = "tab";
+    private static final int TAB_LAYOUT = 0, TAB_TEXT = 1, TAB_STYLE = 2, TAB_MOTION = 3, TAB_HISTORY = 4;
     private static final int[] SWATCHES = {0xffffffff, 0xfff2f5f4, 0xffffe14d, 0xff9fe3da, 0xff5cc8b8, 0xff75a9f8,
             0xffff8a7a, 0xffb9c2c0, 0xff5b6664, 0xff1c2628, 0xff101414, 0xff000000};
 
@@ -46,7 +48,10 @@ public class OverlayStudioActivity extends Activity {
     private Ui.Screen screen;
     private StudioPreview preview;
     private LinearLayout presetRow, panel, targetRow;
+    private HorizontalScrollView targetScroll;
     private Ui.Segmented tabs;
+    private android.widget.FrameLayout tabsHost;
+    private int[] tabIds = {TAB_LAYOUT, TAB_TEXT, TAB_STYLE, TAB_MOTION};
     private OverlayTarget target;
     private OverlayProfile profile, entry;
     private boolean landscape;
@@ -60,6 +65,7 @@ public class OverlayStudioActivity extends Activity {
         super.onCreate(state);
         Glass.apply(this);
         target = OverlayTarget.parse(getIntent() == null ? null : getIntent().getStringExtra(EXTRA_TARGET), OverlayTarget.SUBTITLE_OCR);
+        if (getIntent() != null && "history".equals(getIntent().getStringExtra(EXTRA_TAB))) tab = TAB_HISTORY;
         int[] d = th.hansub.live.overlay.Viewports.displaySize(this);
         landscape = d[0] > d[1];
         screen = new Ui.Screen(this, "ปรับแต่งการแสดงผล", "ซับ คำแปลบนจอ แถบควบคุม และการเคลื่อนไหว", true);
@@ -73,6 +79,10 @@ public class OverlayStudioActivity extends Activity {
     private void build() {
         HorizontalScrollView targetScroll = new HorizontalScrollView(this);
         targetScroll.setHorizontalScrollBarEnabled(false);
+        // More targets than fit: fade the edge so the cut-off chip reads as "scroll for more", not as a glitch.
+        targetScroll.setHorizontalFadingEdgeEnabled(true);
+        targetScroll.setFadingEdgeLength(dp(28));
+        this.targetScroll = targetScroll;
         targetRow = new LinearLayout(this);
         for (OverlayTarget t : OverlayTarget.values()) {
             TextView chip = chip(t.label, false);
@@ -116,13 +126,8 @@ public class OverlayStudioActivity extends Activity {
         ps.addView(presetRow);
         screen.add(ps, 6);
 
-        tabs = new Ui.Segmented(this, TABS, 0);
-        tabs.onPick(i -> {
-            tab = i;
-            render();
-            Motion.rise(panel, 0, dp(8), th.hansub.live.motion.MotionSpec.STATE);
-        });
-        screen.add(tabs, 18);
+        tabsHost = new android.widget.FrameLayout(this);
+        screen.add(tabsHost, 18);
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         screen.add(panel, 10);
@@ -158,10 +163,44 @@ public class OverlayStudioActivity extends Activity {
         for (int i = 0; i < targetRow.getChildCount(); i++) {
             TextView c = (TextView) targetRow.getChildAt(i);
             styleChip(c, c.getTag() == t);
+            c.setSelected(c.getTag() == t);
+            if (c.getTag() == t) targetScroll.post(() -> targetScroll.smoothScrollTo(Math.max(0, c.getLeft() - dp(24)), 0));
         }
         preview.setProfile(profile, landscape);
         renderPresets();
+        buildTabs();
         render();
+    }
+
+    /** Tabs for this target; screen subtitles get a History tab. Keeps the open tab when the new target has it. */
+    private void buildTabs() {
+        boolean history = target == OverlayTarget.SUBTITLE_OCR;
+        tabIds = history ? new int[]{TAB_LAYOUT, TAB_TEXT, TAB_STYLE, TAB_HISTORY, TAB_MOTION} : new int[]{TAB_LAYOUT, TAB_TEXT, TAB_STYLE, TAB_MOTION};
+        String[] names = new String[tabIds.length];
+        int at = 0;
+        for (int i = 0; i < tabIds.length; i++) {
+            names[i] = tabName(tabIds[i]);
+            if (tabIds[i] == tab) at = i;
+        }
+        tab = tabIds[at];
+        tabs = new Ui.Segmented(this, names, at);
+        tabs.onPick(i -> {
+            tab = tabIds[i];
+            render();
+            Motion.rise(panel, 0, dp(8), th.hansub.live.motion.MotionSpec.STATE);
+        });
+        tabsHost.removeAllViews();
+        tabsHost.addView(Ui.scrolling(tabs, dp(44)), new android.widget.FrameLayout.LayoutParams(-1, dp(44)));
+    }
+
+    private static String tabName(int id) {
+        switch (id) {
+            case TAB_TEXT: return "ตัวอักษร";
+            case TAB_STYLE: return "พื้นผิว";
+            case TAB_MOTION: return "การเคลื่อนไหว";
+            case TAB_HISTORY: return "ประวัติ";
+            default: return "ตำแหน่ง";
+        }
     }
 
     /** Records an edit: undo point, preview at once, save after a short pause (debounced while sliding). */
@@ -295,9 +334,10 @@ public class OverlayStudioActivity extends Activity {
         panel.removeAllViews();
         xField = yField = wField = hField = null;
         switch (tab) {
-            case 0: layoutTab(); break;
-            case 1: textTab(); break;
-            case 2: styleTab(); break;
+            case TAB_LAYOUT: layoutTab(); break;
+            case TAB_TEXT: textTab(); break;
+            case TAB_STYLE: styleTab(); break;
+            case TAB_HISTORY: historyTab(); break;
             default: motionTab(); break;
         }
     }
@@ -503,6 +543,126 @@ public class OverlayStudioActivity extends Activity {
         slider(b, StyleKeys.ELEVATION, "เงากล่อง", "");
     }
 
+    // ---- subtitle history (screen subtitles) -------------------------------------------------------------------
+
+    private void historyTab() {
+        android.content.SharedPreferences h = hansub();
+        boolean keep = th.hansub.live.subtitle.HistoryPrefs.keep(this);
+        Ui.Group open = group();
+        open.row(IconView.CLOCK, "เปิดประวัติซับ", "อ่านซับที่แปลแล้วและที่แปลย้อนหลังของรอบนี้").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, th.hansub.live.subtitle.SubtitleHistoryActivity.class)));
+        note("ระหว่างดูวิดีโอ แตะปุ่มนาฬิกาข้างซับ หรือ \"ประวัติ\" ในแถบแจ้งเตือน เพื่อเปิดแผงประวัติโดยไม่ต้องออกจากแอปที่ดูอยู่");
+
+        Ui.Group g = group();
+        g.toggle("เก็บประวัติระหว่างใช้งาน", "เก็บในหน่วยความจำเท่านั้น จนเริ่มรอบใหม่หรือกดล้าง", keep, on -> {
+            h.edit().putBoolean(th.hansub.live.subtitle.HistoryPrefs.KEEP, on).apply();
+            historyChanged();
+            main.post(this::render);
+        });
+        g.toggle("เก็บข้อความไว้แปลเมื่อแปลไม่ทัน", th.hansub.live.subtitle.HistoryPrefs.catchUp(this)
+                        ? "ซับที่อ่านได้แต่ยังไม่ได้แปลจะถูกแปลตามมา แม้มีซับใหม่"
+                        : "แปลเฉพาะซับล่าสุด ซับเก่าที่ยังรอแปลจะถูกข้าม",
+                th.hansub.live.subtitle.HistoryPrefs.catchUp(this), on -> {
+                    h.edit().putBoolean(th.hansub.live.subtitle.HistoryPrefs.CATCH_UP, on).apply();
+                    historyChanged();
+                    main.post(this::render);
+                });
+
+        Ui.Group look = group();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(12), dp(16), dp(14));
+        col.addView(Glass.text(this, "รูปแบบการแสดง", 15, Glass.TEXT, false));
+        Ui.Segmented view = new Ui.Segmented(this, new String[]{"เฉพาะซับล่าสุด", "ล่าสุด + ก่อนหน้า", "แผงประวัติ"},
+                keep ? th.hansub.live.subtitle.HistoryPrefs.view(this) : 0);
+        view.onPick(i -> {
+            if (!th.hansub.live.subtitle.HistoryPrefs.keep(this) && i != 0) {
+                screen.notice.show("เปิด \"เก็บประวัติระหว่างใช้งาน\" ก่อน");
+                view.select(0, true);
+                return;
+            }
+            h.edit().putInt(th.hansub.live.subtitle.HistoryPrefs.VIEW, i).apply();
+            historyChanged();
+            main.post(this::render);
+        });
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, dp(44));
+        vp.topMargin = dp(10);
+        col.addView(Ui.scrolling(view, dp(44)), vp);
+        look.add(col);
+        if (keep && th.hansub.live.subtitle.HistoryPrefs.view(this) == th.hansub.live.subtitle.HistoryPrefs.VIEW_PREVIOUS) {
+            sliderView(look, "จำนวนซับก่อนหน้า", "แสดงเฉพาะบรรทัดที่แปลเสร็จแล้ว เล็กและจางกว่าซับปัจจุบัน",
+                    th.hansub.live.subtitle.HistoryPrefs.previous(this), 1, 5, 1, v -> {
+                        h.edit().putInt(th.hansub.live.subtitle.HistoryPrefs.PREVIOUS, Math.round(v)).apply();
+                        historyChanged();
+                    }, "%.0f");
+        }
+        if (keep) {
+            look.toggle("แสดงต้นฉบับในประวัติ", null, th.hansub.live.subtitle.HistoryPrefs.showSource(this), on -> {
+                h.edit().putBoolean(th.hansub.live.subtitle.HistoryPrefs.SOURCE, on).apply();
+                historyChanged();
+            });
+            look.toggle("แสดงเวลา", "นับจากเริ่มจับภาพ ไม่ใช่เวลาของวิดีโอ", th.hansub.live.subtitle.HistoryPrefs.showTime(this), on -> {
+                h.edit().putBoolean(th.hansub.live.subtitle.HistoryPrefs.TIME, on).apply();
+                historyChanged();
+            });
+
+            Ui.Group size = group();
+            LinearLayout cc = new LinearLayout(this);
+            cc.setOrientation(LinearLayout.VERTICAL);
+            cc.setPadding(dp(16), dp(12), dp(16), dp(14));
+            cc.addView(Glass.text(this, "ขนาดประวัติ", 15, Glass.TEXT, false));
+            int cap = th.hansub.live.subtitle.HistoryPrefs.cap(this);
+            int capAt = cap == 100 ? 0 : cap == 500 ? 2 : 1;
+            Ui.Segmented caps = new Ui.Segmented(this, new String[]{"100 บรรทัด", "300 บรรทัด", "500 บรรทัด"}, capAt);
+            caps.onPick(i -> {
+                h.edit().putInt(th.hansub.live.subtitle.HistoryPrefs.CAP, th.hansub.live.subtitle.HistoryPrefs.CAPS[i]).apply();
+                historyChanged();
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, dp(44));
+            cp.topMargin = dp(10);
+            cc.addView(Ui.scrolling(caps, dp(44)), cp);
+            size.add(cc);
+            size.toggle("ให้อ่านได้หลังหยุดแปล", "จนเริ่มรอบใหม่หรือกดล้าง ไม่บันทึกลงเครื่อง",
+                    th.hansub.live.subtitle.HistoryPrefs.afterStop(this), on -> {
+                        h.edit().putBoolean(th.hansub.live.subtitle.HistoryPrefs.AFTER_STOP, on).apply();
+                        if (!on) th.hansub.live.subtitle.HistoryHub.forget();
+                    });
+            boolean saved = th.hansub.live.data.History.enabled(this);
+            size.toggle("บันทึกประวัติข้ามการปิดแอป", saved
+                    ? "บันทึกในพื้นที่ส่วนตัวของแอป เก็บ " + th.hansub.live.data.History.days(this) + " วัน ดูและลบได้ในหน้าประวัติการแปล"
+                    : "ปิดอยู่ ซับจะหายเมื่อปิดแอป", saved, on -> {
+                android.content.SharedPreferences ap = getSharedPreferences("hansub", MODE_PRIVATE);
+                android.content.SharedPreferences.Editor e = ap.edit().putBoolean(th.hansub.live.data.History.ENABLED, on);
+                if (on && !ap.contains(th.hansub.live.data.History.DAYS)) e.putInt(th.hansub.live.data.History.DAYS, 7);
+                e.apply();
+                main.post(this::render);
+            });
+            size.row(IconView.BOOK, "ประวัติการแปลที่บันทึกไว้", "ดู ตั้งระยะเก็บ และลบทั้งหมด").chevron()
+                    .onTap(v -> Ui.push(this, new Intent(this, HistoryActivity.class)));
+        }
+        Ui.Group clear = group();
+        clear.row(IconView.TRASH, "ล้างประวัติซับของรอบนี้", "ซับที่แสดงอยู่ยังทำงานต่อ").onTap(v -> {
+            Ui.Sheet sheet = new Ui.Sheet(screen, "ล้างประวัติซับ?");
+            sheet.content.addView(Glass.text(this, "รายการทั้งหมดของรอบนี้จะหายไป คำแปลที่มาช้าจะไม่สร้างรายการเก่ากลับมา", 15, Glass.TEXT2, false));
+            Glass.Btn ok = Ui.primary(this, "ล้าง");
+            ok.setOnClickListener(b -> sheet.close(() -> {
+                th.hansub.live.subtitle.SubtitleSession s = th.hansub.live.subtitle.HistoryHub.session();
+                if (s != null) s.clear();
+                screen.notice.show("ล้างแล้ว");
+            }));
+            LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, dp(52));
+            op.topMargin = dp(16);
+            sheet.content.addView(ok, op);
+            sheet.open();
+        });
+    }
+
+    /** Tells the running service and the preview that history settings changed. */
+    private void historyChanged() {
+        OverlayProfiles.prefs(this).edit().putLong("history_changed", System.currentTimeMillis()).apply();
+        preview.setProfile(profile, landscape);
+    }
+
     private void motionTab() {
         Ui.Group g = group();
         String level = hansub().getString(OverlayProfiles.MOTION_LEVEL, "SIGNATURE");
@@ -518,7 +678,7 @@ public class OverlayStudioActivity extends Activity {
         });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(44));
         sp.topMargin = dp(10);
-        col.addView(seg, sp);
+        col.addView(Ui.scrolling(seg, dp(44)), sp);
         g.add(col);
         note("ถ้าปิดภาพเคลื่อนไหวในตั้งค่าของเครื่อง ทุกอย่างจะเปลี่ยนทันทีโดยไม่เคลื่อนไหว ไม่ว่าเลือกระดับใด");
         Ui.Group t = group();
@@ -626,7 +786,7 @@ public class OverlayStudioActivity extends Activity {
         seg.onPick(i -> change(profile.withStyle(profile.style.with(key, i))));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(44));
         sp.topMargin = dp(10);
-        col.addView(seg, sp);
+        col.addView(Ui.scrolling(seg, dp(44)), sp);
         g.add(col);
     }
 

@@ -60,8 +60,12 @@ public final class CaptureActivity extends Activity {
     private boolean loadedLandscape = true, onVideo;
     private final Runnable refresh = new Runnable() {
         public void run() {
-            if (status != null) status.setText(CaptureService.active ? "กำลังอ่านซับอยู่ ปรับกรอบได้จากการแจ้งเตือน" : th.hansub.live.DiagnosticsActivity.redact(CaptureService.status));
-            if (stopButton != null) stopButton.setVisibility(CaptureService.active ? View.VISIBLE : View.GONE);
+            if (status != null) status.setText(CaptureService.active ? "กำลังอ่านซับอยู่ ปรับกรอบได้จากการแจ้งเตือน"
+                    : CaptureService.finishing ? "หยุดจับภาพแล้ว กำลังแปลรายการที่เหลือ" : th.hansub.live.DiagnosticsActivity.redact(CaptureService.status));
+            if (stopButton != null) {
+                stopButton.setVisibility(CaptureService.active || CaptureService.finishing ? View.VISIBLE : View.GONE);
+                stopButton.setText(CaptureService.finishing ? "หยุดทั้งหมด" : "หยุดอ่านซับ");
+            }
             main.postDelayed(this, 1000);
         }
     };
@@ -146,6 +150,15 @@ public final class CaptureActivity extends Activity {
         nameRow.addView(profile);
         options.add(nameRow);
 
+        screen.section("ประวัติซับ");
+        Ui.Group history = screen.group();
+        history.row(IconView.CLOCK, "ประวัติซับ", "ซับที่แปลแล้วและที่แปลย้อนหลังของรอบนี้").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, th.hansub.live.subtitle.SubtitleHistoryActivity.class)));
+        history.row(IconView.SLIDERS, "ตั้งค่าประวัติซับ", "รูปแบบการแสดง ซับก่อนหน้า การแปลย้อนหลัง").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, th.hansub.live.OverlayStudioActivity.class)
+                        .putExtra(th.hansub.live.OverlayStudioActivity.EXTRA_TARGET, "SUBTITLE_OCR")
+                        .putExtra(th.hansub.live.OverlayStudioActivity.EXTRA_TAB, "history")));
+
         status = Glass.text(this, "", 13, Glass.TEXT2, false);
         status.setPadding(dp(16), 0, dp(16), 0);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -157,7 +170,9 @@ public final class CaptureActivity extends Activity {
         startButton = Glass.action(this, IconView.PLAY, "", Glass.ACCENT, Glass.ON_ACCENT);
         startButton.setOnClickListener(v -> startCapture());
         stopButton = Ui.secondary(this, "หยุดอ่านซับ");
-        stopButton.setOnClickListener(v -> stopService(new Intent(this, CaptureService.class)));
+        // Stop lets lines already read finish translating; pressing again while they finish stops everything.
+        stopButton.setOnClickListener(v -> startService(new Intent(this, CaptureService.class)
+                .setAction(CaptureService.finishing ? CaptureService.STOP_ALL : CaptureService.STOP)));
         stopButton.setVisibility(View.GONE);
         screen.actions(stopButton, startButton);
 

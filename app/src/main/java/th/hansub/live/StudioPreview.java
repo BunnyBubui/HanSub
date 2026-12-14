@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.text.TextPaint;
+import android.text.TextUtils;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -35,7 +36,9 @@ public final class StudioPreview extends FrameLayout {
     public interface Moved { void moved(OverlayGeometry g, boolean landscape); }
 
     private static final String[] DEMO_ZH = {"今天的天气真好", "这是我最后一次机会", "我们明天一早出发"};
-    private static final String[] DEMO_TH = {"วันนี้อากาศดีจริงๆ", "นี่คือโอกาสครั้งสุดท้ายของฉัน", "พรุ่งนี้เช้าตรู่เราจะออกเดินทาง"};
+    /** Matching pairs: each Thai line is the translation of the Chinese line at the same index. */
+    private static final String[] DEMO_TH = {"วันนี้อากาศดีจริง ๆ", "นี่เป็นโอกาสสุดท้ายของฉัน", "พรุ่งนี้เช้าเราจะออกเดินทางแต่เช้า"};
+    private static final String[] DEMO_TIME = {"00:12", "00:15", "00:17"};
     private final Screen screen;
     private final SubtitleCard card;
     private final TranslationPainter painter;
@@ -44,6 +47,7 @@ public final class StudioPreview extends FrameLayout {
     private boolean landscape;
     private int dispW, dispH;
     private float scale = 1f;
+    private int historyView;
     private Box safe, box;
 
     public StudioPreview(Context c, Moved moved) {
@@ -70,7 +74,16 @@ public final class StudioPreview extends FrameLayout {
         card.setStyle(p.style);
         card.setMinimized(false);
         boolean audio = p.target == OverlayTarget.AUDIO_SUBTITLE;
-        card.setTexts(audio ? "师父，我们明天一早出发吧" : "你终于来了", audio ? "อาจารย์ พรุ่งนี้เช้าตรู่เราออกเดินทางกันเถอะ" : "ในที่สุดคุณก็มาแล้ว");
+        // Screen subtitles: the current line is the last demo pair; earlier pairs show as previous lines or in the panel.
+        historyView = p.target == OverlayTarget.SUBTITLE_OCR && th.hansub.live.subtitle.HistoryPrefs.keep(getContext())
+                ? th.hansub.live.subtitle.HistoryPrefs.view(getContext()) : th.hansub.live.subtitle.HistoryPrefs.VIEW_LATEST;
+        java.util.List<String> earlier = new java.util.ArrayList<>();
+        if (historyView == th.hansub.live.subtitle.HistoryPrefs.VIEW_PREVIOUS) {
+            int n = Math.min(2, th.hansub.live.subtitle.HistoryPrefs.previous(getContext()));
+            for (int i = 2 - n; i < 2; i++) earlier.add(DEMO_TH[i]);
+        }
+        card.setEarlier(earlier);
+        card.setTexts(audio ? "师父，我们明天一早出发吧" : DEMO_ZH[2], audio ? "อาจารย์ พรุ่งนี้เช้าเราออกเดินทางกันเถอะ" : DEMO_TH[2]);
         card.setVisibility(p.target == OverlayTarget.SUBTITLE_OCR || audio ? VISIBLE : GONE);
         painter.apply(p.style);
         requestLayout();
@@ -218,9 +231,19 @@ public final class StudioPreview extends FrameLayout {
                     new Box(area.right - m.dp(240), area.top + area.height() / 3, area.right - m.dp(4), area.top + area.height() / 3 + m.dp(34)),
                     new Box(area.left + m.dp(30), area.top + area.height() / 2, area.left + m.dp(300), area.top + area.height() / 2 + m.dp(34))};
             }
-            String[] zh = DEMO_ZH, th = DEMO_TH;
-            for (int i = 0; i < blocks.length; i++) c.drawText(zh[i], blocks[i].left, blocks[i].bottom - m.dp(8), demo);
-            if (profile != null && profile.target == OverlayTarget.SCREEN_OCR) drawOcr(c, blocks, th, area, m);
+            String[] zh = DEMO_ZH, thai = DEMO_TH;
+            boolean subtitle = profile != null && (profile.target == OverlayTarget.SUBTITLE_OCR || profile.target == OverlayTarget.AUDIO_SUBTITLE);
+            if (subtitle) {
+                // A subtitle burned into the "video", the same line the card translates, so the pair always matches.
+                String line = profile.target == OverlayTarget.AUDIO_SUBTITLE ? "" : zh[2];
+                if (!line.isEmpty()) c.drawText(line, area.centerX() - demo.measureText(line) / 2, area.bottom - m.dp(120), demo);
+            } else {
+                for (int i = 0; i < blocks.length; i++) c.drawText(zh[i], blocks[i].left, blocks[i].bottom - m.dp(8), demo);
+            }
+            if (profile != null && profile.target == OverlayTarget.SCREEN_OCR) drawOcr(c, blocks, thai, area, m);
+            if (profile != null && profile.target == OverlayTarget.SUBTITLE_OCR && historyView == th.hansub.live.subtitle.HistoryPrefs.VIEW_PANEL) {
+                drawHistoryPanel(c, area, m);
+            }
             if (profile != null && profile.target == OverlayTarget.CONTROLS && box != null) {
                 paint.setColor(Glass.PANEL);
                 rect.set(box.left, box.top, box.right, box.bottom);
@@ -244,6 +267,46 @@ public final class StudioPreview extends FrameLayout {
             rect.set(area.right - lw, area.top, area.right, area.top + 24 * d);
             c.drawRoundRect(rect, 12 * d, 12 * d, paint);
             c.drawText("ตัวอย่าง", area.right - lw + 8 * d, area.top + 17 * d, label);
+        }
+
+        /** The history panel as it opens beside the video: newest at the bottom, real statuses, demo text. */
+        private void drawHistoryPanel(Canvas c, Box area, ViewportMetrics m) {
+            float d = m.density;
+            float w = Math.min(area.width() * 0.46f, 320 * d), h = Math.min(area.height() * 0.62f, 300 * d);
+            float left = area.right - w, top = area.top + 32 * d;
+            paint.setColor(Glass.PANEL);
+            paint.setAlpha(240);
+            rect.set(left, top, left + w, top + h);
+            c.drawRoundRect(rect, 18 * d, 18 * d, paint);
+            paint.setAlpha(255);
+            label.setColor(Glass.TEXT);
+            label.setTextSize(15 * d);
+            c.drawText("ประวัติซับ", left + 14 * d, top + 26 * d, label);
+            label.setTextSize(12 * d);
+            label.setColor(Glass.ACCENT_INK);
+            String waiting = "รอแปล 1";
+            c.drawText(waiting, left + w - 14 * d - label.measureText(waiting), top + 26 * d, label);
+            float y = top + 52 * d;
+            String[] status = {"แปลแล้ว", "แปลย้อนหลังแล้ว", "กำลังแปล…"};
+            for (int i = 0; i < 3 && y < top + h - 20 * d; i++) {
+                label.setTextSize(11 * d);
+                label.setColor(Glass.TEXT2);
+                boolean showTime = th.hansub.live.subtitle.HistoryPrefs.showTime(getContext());
+                c.drawText((showTime ? DEMO_TIME[i] + "  " : "") + status[i], left + 14 * d, y, label);
+                y += 18 * d;
+                label.setTextSize(14 * d);
+                label.setColor(i == 2 ? Glass.TEXT2 : Glass.TEXT);
+                String main = i == 2 ? "กำลังแปล…" : DEMO_TH[i];
+                c.drawText(TextUtils.ellipsize(main, label, w - 28 * d, TextUtils.TruncateAt.END).toString(), left + 14 * d, y, label);
+                y += 18 * d;
+                if (th.hansub.live.subtitle.HistoryPrefs.showSource(getContext()) || i == 2) {
+                    label.setTextSize(12 * d);
+                    label.setColor(Glass.TEXT2);
+                    c.drawText(DEMO_ZH[i], left + 14 * d, y, label);
+                    y += 16 * d;
+                }
+                y += 10 * d;
+            }
         }
 
         private void drawOcr(Canvas c, Box[] blocks, String[] th, Box area, ViewportMetrics m) {
