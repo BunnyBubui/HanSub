@@ -32,7 +32,7 @@ import th.hansub.live.RemoteContextTranslator;
 import th.hansub.live.core.SegmentCoordinator;
 import th.hansub.live.security.CredentialStore;
 import th.hansub.live.translation.LocalTranslationEngine;
-import th.hansub.live.overlay.SubtitleOverlay;
+import th.hansub.live.overlay.SubtitleWindow;
 
 /** Screen capture and local OCR. Frames and recognized text remain in RAM. */
 public final class CaptureService extends Service {
@@ -40,6 +40,8 @@ public final class CaptureService extends Service {
     public static final String CONSENT="consent",RESULT="result";
     /** Reopens the on-screen caption-box placer while capture runs. */
     public static final String PLACE="th.hansub.live.capture.PLACE";
+    /** Opens edit mode on the floating subtitle (move and resize it on screen). */
+    public static final String EDIT_SUBTITLE="th.hansub.live.capture.EDIT_SUBTITLE";
     /** Boolean extra on START: open the placer over the video app before reading captions. */
     public static final String EXTRA_PLACE_ON_SCREEN="place_on_screen";
     private static final String CHANNEL="hansub_screen";
@@ -63,7 +65,7 @@ public final class CaptureService extends Service {
     /** English captions (en→th, on the device only); Chinese otherwise. */
     private boolean english;
     /** Floating Thai subtitle for screen OCR. Null when overlay permission is missing. */
-    private SubtitleOverlay subtitles;
+    private SubtitleWindow subtitles;
     private int nextRegion;
     private volatile String latestText="",latestThai="";
     private volatile int captureEpoch;
@@ -95,6 +97,7 @@ public final class CaptureService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null || STOP.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
         if(PLACE.equals(intent.getAction())){if(active)openPlacer();return START_NOT_STICKY;}
+        if(EDIT_SUBTITLE.equals(intent.getAction())){if(active && subtitles!=null)subtitles.startEdit();return START_NOT_STICKY;}
         if(active)return START_NOT_STICKY;
         if(!START.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
         Intent consent=Build.VERSION.SDK_INT>=33?intent.getParcelableExtra(CONSENT,Intent.class):intent.getParcelableExtra(CONSENT);
@@ -140,6 +143,7 @@ public final class CaptureService extends Service {
             .setContentTitle("HanSub กำลังอ่านซับบนจอ").setContentText("อ่านเฉพาะพื้นที่ที่เลือก")
             .setContentIntent(open).setOngoing(true)
             .addAction(R.drawable.ic_notification,"ปรับกรอบ",PendingIntent.getService(this,3,new Intent(this,CaptureService.class).setAction(PLACE),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
+            .addAction(R.drawable.ic_notification,"ปรับซับ",PendingIntent.getService(this,4,new Intent(this,CaptureService.class).setAction(EDIT_SUBTITLE),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
             .addAction(R.drawable.ic_notification,"หยุด",stop).build();
     }
     private int[] screenSize(){
@@ -274,13 +278,29 @@ public final class CaptureService extends Service {
     }
     private void openSubtitles(){
         if(!android.provider.Settings.canDrawOverlays(this))return;
-        subtitles=new SubtitleOverlay(this);
-        if(!subtitles.openAtTop()){subtitles=null;return;}
+        subtitles=new SubtitleWindow(this,th.hansub.live.studio.OverlayTarget.SUBTITLE_OCR);
+        if(!subtitles.open()){subtitles=null;return;}
         subtitles.show("","กำลังรอซับจีนในพื้นที่ที่เลือก");
     }
+    /**
+     * True when the floating subtitle covers a box being read. Then the Chinese line is not drawn in it:
+     * OCR would read HanSub's own copy back and loop.
+     */
+    private boolean subtitleOverRegions(){
+        th.hansub.live.tracking.Box b=subtitles==null?null:subtitles.bounds();
+        if(b==null || sourceW<=0 || sourceH<=0)return false;
+        List<CaptureRegion> list;
+        synchronized(gate){list=new ArrayList<>(regions);}
+        for(CaptureRegion r:list){
+            th.hansub.live.tracking.Box rb=new th.hansub.live.tracking.Box(r.left*sourceW/1000,r.top*sourceH/1000,r.right*sourceW/1000,r.bottom*sourceH/1000);
+            if(rb.intersects(b))return true;
+        }
+        return false;
+    }
     /** Thai only: showing the Chinese line on screen could be read back by OCR and loop. */
-    private void showThai(String thai){
-        main.post(()->{if(!closing && subtitles!=null)subtitles.show("",thai);});
+    private void showThai(String thai){showLine("",thai);}
+    private void showLine(String source,String thai){
+        main.post(()->{if(!closing && subtitles!=null)subtitles.show(subtitleOverRegions()?"":source,thai);});
     }
     private void translateOcr(int region,String text){
         if(closing || text==null || text.trim().isEmpty() || region<0 || region>=4)return;
@@ -296,13 +316,13 @@ public final class CaptureService extends Service {
         List<String> history=context.previous();context.record(source);
         String input=glossaryLocal && !english ? glossary.apply(source) : source;
         translator.translate(input,(thai,error)->{
-            if(!closing && segments.acceptLocal(ticket) && error==null && thai!=null){latestThai=thai;showThai(thai);
+            if(!closing && segments.acceptLocal(ticket) && error==null && thai!=null){latestThai=thai;showLine(source,thai);
                 th.hansub.live.Transcript.put(lineKey,source,thai,SystemClock.elapsedRealtime());
                 th.hansub.live.data.History.record(this,"subtitle",source,thai);}
         });
         if(remote!=null && endpoint.startsWith("https://") && token!=null && !token.trim().isEmpty()){
             remote.translate(endpoint,token,mode,source,history,context.glossary(),(thai,error)->{
-                if(!closing && thai!=null && segments.acceptCloud(ticket)){latestThai=thai;showThai(thai);
+                if(!closing && thai!=null && segments.acceptCloud(ticket)){latestThai=thai;showLine(source,thai);
                     th.hansub.live.Transcript.put(lineKey,source,thai,SystemClock.elapsedRealtime());}
             });
         }
@@ -310,7 +330,7 @@ public final class CaptureService extends Service {
     @Override public void onConfigurationChanged(Configuration c){
         super.onConfigurationChanged(c);
         if(Build.VERSION.SDK_INT<34 && active && display!=null){int[] size=screenSize();resize(size[0],size[1]);}
-        if(subtitles!=null)subtitles.onConfigurationChanged(c);
+        if(subtitles!=null)subtitles.requestLayout();
     }
     @Override public void onDestroy(){
         closing=true;active=false;segments.invalidate();captureEpoch++;

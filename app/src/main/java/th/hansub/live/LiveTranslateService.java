@@ -10,12 +10,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
-import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
 import android.media.AudioFormat;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
-import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -27,8 +24,6 @@ import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
-import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
@@ -54,6 +49,8 @@ import android.text.style.ForegroundColorSpan;
 public class LiveTranslateService extends Service implements RecognitionListener {
     public static final String ACTION_START="th.hansub.live.START";
     public static final String ACTION_STOP="th.hansub.live.STOP";
+    /** Opens edit mode on the floating subtitle box (move, resize, text size). */
+    public static final String ACTION_EDIT="th.hansub.live.EDIT_SUBTITLE";
     private static final String CHANNEL="hansub_live_mic";
     private static final int NOTIFICATION_ID=201;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -99,19 +96,19 @@ public class LiveTranslateService extends Service implements RecognitionListener
     private String remoteUrl="", clientToken="";
     private WindowManager windows;
     private LinearLayout overlay;
+    private th.hansub.live.overlay.SubtitleWindow subtitleWindow;
     private TextView zhView,thView;
-    private WindowManager.LayoutParams params;
-    private boolean overlayMoved;
     /** Widest the subtitle box gets. On a wide landscape screen it stays centred instead of stretching edge to edge. */
-    private static final int OVERLAY_MAX_DP=480;
-    private static final float SCALE_MIN=0.6f, SCALE_MAX=1.6f, SCALE_STEP=0.15f;
-    private float overlayScale=1f;
 
     @Override public IBinder onBind(Intent intent) {return null;}
 
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         if (intent!=null && ACTION_STOP.equals(intent.getAction())) {
             stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (intent!=null && ACTION_EDIT.equals(intent.getAction())) {
+            if (running && subtitleWindow!=null) subtitleWindow.startEdit();
             return START_NOT_STICKY;
         }
         if (running) return START_NOT_STICKY;
@@ -794,161 +791,51 @@ public class LiveTranslateService extends Service implements RecognitionListener
     }
     @Override public void onEvent(int eventType,Bundle data) {}
 
+    /**
+     * The floating subtitle box is a shared {@link th.hansub.live.overlay.SubtitleWindow} (profile "audio subtitles"):
+     * placed inside the real safe area, styled and positioned from the Overlay Studio, draggable, and editable with a
+     * long press. The service keeps writing into zhView, thView and statsView as before; those are plain text holders
+     * whose changes are forwarded to the box, so the speech pipeline did not need to change.
+     */
     private void createOverlay() {
         try {
             windows=(WindowManager)getSystemService(WINDOW_SERVICE);
+            subtitleWindow=new th.hansub.live.overlay.SubtitleWindow(this,th.hansub.live.studio.OverlayTarget.AUDIO_SUBTITLE);
+            if (!subtitleWindow.open()) {subtitleWindow=null;overlay=null;return;}
             overlay=new LinearLayout(this);
-            overlay.setOrientation(LinearLayout.VERTICAL);
-            overlay.setGravity(Gravity.CENTER);
-            overlayScale=Math.max(SCALE_MIN,Math.min(SCALE_MAX,
-                    getSharedPreferences("hansub",MODE_PRIVATE).getFloat("overlay_scale",1f)));
-            overlay.setPadding(dp(12),dp(6),dp(12),dp(10));
-            // Plain background: one flat, mostly opaque dark colour. No gradient, no glow.
-            android.content.SharedPreferences subPrefs=getSharedPreferences("hansub",MODE_PRIVATE);
-            GradientDrawable plain=new GradientDrawable();
-            plain.setColor((th.hansub.live.overlay.SubtitleFit.alpha(subPrefs)<<24)|0x101012);
-            plain.setCornerRadius(dp(12));
-            overlay.setBackground(plain);
-            // Top row: smaller (A-), a grip for dragging, larger (A+).
-            LinearLayout top=new LinearLayout(this);
-            top.setGravity(Gravity.CENTER_VERTICAL);
-            top.addView(sizeButton("A\u2212",-SCALE_STEP));
-            top.addView(new View(this),new LinearLayout.LayoutParams(0,1,1f));
-            View grip=new View(this);
-            grip.setBackground(Glass.oval(0x55FFFFFF));
-            top.addView(grip,new LinearLayout.LayoutParams(dp(34),dp(3)));
-            top.addView(new View(this),new LinearLayout.LayoutParams(0,1,1f));
-            top.addView(sizeButton("A+",SCALE_STEP));
-            overlay.addView(top,new LinearLayout.LayoutParams(-1,-2));
             zhView=new TextView(this);
-            zhView.setGravity(Gravity.CENTER);
-            zhView.setMaxLines(2);
-            zhView.setTextColor(0xFFB4B4B8);
-            overlay.addView(zhView,new LinearLayout.LayoutParams(-1,-2));
             thView=new TextView(this);
-            thView.setGravity(Gravity.CENTER);
-            thView.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-            thView.setMaxLines(th.hansub.live.overlay.SubtitleFit.lines(subPrefs));
-            thView.setTextColor(0xFFFFFFFF);
-            th.hansub.live.overlay.SubtitleFit.watch(thView,()->16f*overlayScale,th.hansub.live.overlay.SubtitleFit.lines(subPrefs));
-            if (!subPrefs.getBoolean("sub_bilingual",true)) zhView.setVisibility(View.GONE);
-            LinearLayout.LayoutParams thaiParams=new LinearLayout.LayoutParams(-1,-2);
-            thaiParams.topMargin=dp(2);
-            overlay.addView(thView,thaiParams);
             statsView=new TextView(this);
-            statsView.setGravity(Gravity.CENTER);
-            statsView.setTextSize(10);
-            statsView.setTextColor(0x99FFFFFF);
-            statsView.setSingleLine(true);
             statsView.setVisibility(View.GONE);
-            LinearLayout.LayoutParams statsParams=new LinearLayout.LayoutParams(-1,-2);
-            statsParams.topMargin=dp(4);
-            overlay.addView(statsView,statsParams);
-            applyTextSizes();
-            Configuration config=getResources().getConfiguration();
-            params=new WindowManager.LayoutParams(
-                    overlayWidth(config),
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        |WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        |WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT);
-            params.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;
-            params.y=defaultOverlayY(config);
-            overlay.setOnTouchListener(new android.view.View.OnTouchListener(){
-                float previousY;
-                @Override public boolean onTouch(android.view.View view,MotionEvent event) {
-                    if (event.getActionMasked()==MotionEvent.ACTION_DOWN) {
-                        previousY=event.getRawY();return true;
-                    }
-                    if (event.getActionMasked()==MotionEvent.ACTION_MOVE) {
-                        int delta=Math.round(event.getRawY()-previousY);
-                        previousY=event.getRawY();
-                        overlayMoved=true;
-                        params.y=clampOverlayY(params.y-delta,getResources().getConfiguration());
-                        if (windows!=null) windows.updateViewLayout(overlay,params);
-                        return true;
-                    }
-                    return event.getActionMasked()==MotionEvent.ACTION_UP;
+            android.text.TextWatcher push=new android.text.TextWatcher(){
+                @Override public void beforeTextChanged(CharSequence c,int a,int b,int d) {}
+                @Override public void onTextChanged(CharSequence c,int a,int b,int d) {}
+                @Override public void afterTextChanged(android.text.Editable e) {pushCaption();}
+            };
+            zhView.addTextChangedListener(push);
+            thView.addTextChangedListener(push);
+            statsView.addTextChangedListener(new android.text.TextWatcher(){
+                @Override public void beforeTextChanged(CharSequence c,int a,int b,int d) {}
+                @Override public void onTextChanged(CharSequence c,int a,int b,int d) {}
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    if (subtitleWindow!=null) subtitleWindow.setStats(statsView.getVisibility()==View.VISIBLE?statsView.getText():"");
                 }
             });
-            windows.addView(overlay,params);
-            if (!Motion.reduced(this)) {
-                // Appears with a soft spring, like Lumora's panels.
-                overlay.setAlpha(0f);
-                overlay.setScaleX(0.92f);
-                overlay.setScaleY(0.92f);
-                overlay.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(520)
-                        .setInterpolator(Motion.SPRING).start();
-            }
         } catch (RuntimeException error) {
+            if (subtitleWindow!=null) subtitleWindow.close();
+            subtitleWindow=null;
             overlay=null;
         }
     }
 
-    /** Screen width minus a small margin, capped so the box stays readable in landscape. */
-    private int overlayWidth(Configuration config) {
-        int widthDp=config.screenWidthDp>0?config.screenWidthDp
-                :Math.round(getResources().getDisplayMetrics().widthPixels
-                    /getResources().getDisplayMetrics().density);
-        return dp(Math.max(200,Math.min(widthDp-26,Math.round(OVERLAY_MAX_DP*Math.max(1f,overlayScale)))));
-    }
-
-    private int screenHeightPx(Configuration config) {
-        return config.screenHeightDp>0?dp(config.screenHeightDp)
-                :getResources().getDisplayMetrics().heightPixels;
-    }
-
-    /** Distance from the bottom edge. Landscape screens are short, so the box sits lower there. */
-    private int defaultOverlayY(Configuration config) {
-        return dp(config.orientation==Configuration.ORIENTATION_LANDSCAPE?24:85);
-    }
-
-    private int clampOverlayY(int y,Configuration config) {
-        int max=Math.max(dp(12),screenHeightPx(config)-dp(120));
-        return Math.max(dp(12),Math.min(max,y));
+    private void pushCaption() {
+        if (subtitleWindow!=null && zhView!=null && thView!=null) subtitleWindow.show(zhView.getText(),thView.getText());
     }
 
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        if (windows!=null && overlay!=null && params!=null) {
-            params.width=overlayWidth(config);
-            params.y=overlayMoved?clampOverlayY(params.y,config):defaultOverlayY(config);
-            try {windows.updateViewLayout(overlay,params);}
-            catch (RuntimeException ignored) {}
-        }
-    }
-
-    /** Base sizes are small on purpose; the A- / A+ buttons scale both lines together. */
-    private void applyTextSizes() {
-        if (zhView!=null) zhView.setTextSize(11f*overlayScale);
-        if (thView!=null) thView.setTextSize(16f*overlayScale);
-    }
-
-    private TextView sizeButton(String label,float delta) {
-        TextView button=new TextView(this);
-        button.setText(label);
-        button.setTextSize(13);
-        button.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-        button.setTextColor(0xFFD0D0D4);
-        button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(10),dp(4),dp(10),dp(4));
-        button.setOnClickListener(v->changeScale(delta));
-        return button;
-    }
-
-    private void changeScale(float delta) {
-        float next=Math.max(SCALE_MIN,Math.min(SCALE_MAX,Math.round((overlayScale+delta)*100f)/100f));
-        if (next==overlayScale) return;
-        overlayScale=next;
-        getSharedPreferences("hansub",MODE_PRIVATE).edit().putFloat("overlay_scale",overlayScale).apply();
-        applyTextSizes();
-        if (windows!=null && overlay!=null && params!=null) {
-            params.width=overlayWidth(getResources().getConfiguration());
-            try {windows.updateViewLayout(overlay,params);}
-            catch (RuntimeException ignored) {}
-        }
+        // The subtitle box re-places itself from its normalised geometry when the screen changes.
+        if (subtitleWindow!=null) subtitleWindow.requestLayout();
     }
 
     private void captionZh(String chinese) {
@@ -1008,9 +895,7 @@ public class LiveTranslateService extends Service implements RecognitionListener
         if (chineseEnglish!=null) {chineseEnglish.close();chineseEnglish=null;}
         if (englishThai!=null) {englishThai.close();englishThai=null;}
         if (contextual!=null) {contextual.close();contextual=null;}
-        if (windows!=null && overlay!=null) {
-            try {windows.removeViewImmediate(overlay);}catch (RuntimeException ignored) {}
-        }
+        if (subtitleWindow!=null) {subtitleWindow.close();subtitleWindow=null;}
         overlay=null;
         super.onDestroy();
     }

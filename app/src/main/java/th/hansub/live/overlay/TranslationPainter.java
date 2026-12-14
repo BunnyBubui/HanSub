@@ -20,14 +20,20 @@ public final class TranslationPainter {
     /** A laid-out card, ready to draw. */
     public static final class Laid {
         public final RectF rect;
-        final StaticLayout main, sub;
+        final StaticLayout main, sub, outline;
         final float pad;
 
-        Laid(RectF rect, StaticLayout main, StaticLayout sub, float pad) {
+        Laid(RectF rect, StaticLayout main, StaticLayout sub, StaticLayout outline, float pad) {
             this.rect = rect;
             this.main = main;
             this.sub = sub;
+            this.outline = outline;
             this.pad = pad;
+        }
+
+        /** The same card placed at another spot (callouts move a card next to its source). */
+        public Laid moveTo(Box b) {
+            return new Laid(new RectF(b.left, b.top, b.left + rect.width(), b.top + rect.height()), main, sub, outline, pad);
         }
 
         public Box box() {
@@ -40,6 +46,11 @@ public final class TranslationPainter {
     private final Paint card = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int cardColor = 0xf0141818, textColor = 0xfff2f5f4, subColor = 0xffa9b8b5, edgeColor = 0x405cc8b8;
     private float sizeScale = 1f, opacity = 0.92f;
+    private float maxSp = 22f, radiusDp = 6f, padDp = 4f, borderDp = 1f, line = 1.04f, letter = 0f, outlineDp = 0f;
+    private boolean shadow, clear;
+    private android.graphics.Typeface face = android.graphics.Typeface.DEFAULT;
+    private Layout.Alignment align = Layout.Alignment.ALIGN_NORMAL;
+    private final TextPaint stroke = new TextPaint(Paint.ANTI_ALIAS_FLAG);
 
     public TranslationPainter(Context c) {
         density = c.getResources().getDisplayMetrics().density;
@@ -72,17 +83,48 @@ public final class TranslationPainter {
 
     public float minTextPx() { return 12f * scaled * sizeScale; }
 
+    /** Takes every value of an Overlay Studio style: colours, surface, border, radius, padding and type. */
+    public void apply(th.hansub.live.studio.OverlayStyle s) {
+        cardColor = s.color(th.hansub.live.studio.StyleKeys.BG_COLOR) | 0xff000000;
+        opacity = s.num(th.hansub.live.studio.StyleKeys.BG_OPACITY) / 100f;
+        clear = s.choice(th.hansub.live.studio.StyleKeys.SURFACE) == th.hansub.live.studio.StyleKeys.SURFACE_CLEAR;
+        textColor = s.color(th.hansub.live.studio.StyleKeys.TEXT_COLOR);
+        subColor = s.color(th.hansub.live.studio.StyleKeys.SOURCE_COLOR);
+        edgeColor = s.color(th.hansub.live.studio.StyleKeys.BORDER_COLOR);
+        borderDp = s.num(th.hansub.live.studio.StyleKeys.BORDER);
+        radiusDp = s.num(th.hansub.live.studio.StyleKeys.RADIUS);
+        padDp = s.num(th.hansub.live.studio.StyleKeys.PADDING);
+        maxSp = s.num(th.hansub.live.studio.StyleKeys.TEXT_SP);
+        line = s.num(th.hansub.live.studio.StyleKeys.LINE);
+        letter = s.num(th.hansub.live.studio.StyleKeys.LETTER);
+        outlineDp = s.num(th.hansub.live.studio.StyleKeys.OUTLINE);
+        shadow = s.flag(th.hansub.live.studio.StyleKeys.SHADOW);
+        face = OverlayText.typeface(s);
+        align = OverlayText.alignment(s);
+        sizeScale = 1f;
+    }
+
     /**
      * Lays out {@code translation} for the original box (view pixels). {@code original} is shown above in small
      * type when not null (bilingual view). The card stays inside maxW × maxH.
      */
     public Laid layout(Box box, String translation, String original, int maxW, int maxH) {
-        float pad = 4f * density, margin = 2f * density;
+        float margin = 2f * density;
+        return layout(box, translation, original, new Box(Math.round(margin), Math.round(margin), Math.round(maxW - margin), Math.round(maxH - margin)));
+    }
+
+    /**
+     * Lays out {@code translation} for the source box, wholly inside {@code safe} (view pixels): the width is at least
+     * the source's and never wider than the safe area; when the text needs more height than the source box it grows
+     * downward, and when that would leave the safe area it moves up, so a long Thai line never runs off screen.
+     */
+    public Laid layout(Box box, String translation, String original, Box safe) {
+        float pad = padDp * density;
         float width = Math.max(box.width(), 84f * density);
-        width = Math.min(width, maxW - 2 * margin);
-        float left = Math.max(margin, Math.min(box.left, maxW - margin - width));
+        width = Math.min(width, safe.width());
+        float left = Math.max(safe.left, Math.min(box.left, safe.right - width));
         int inner = Math.max(1, (int) (width - 2 * pad));
-        float max = Math.min(22f * scaled * sizeScale, Math.max(14f * scaled, box.height() * 0.62f));
+        float max = Math.min(maxSp * scaled * sizeScale, Math.max(14f * scaled, box.height() * 0.62f));
         float min = minTextPx();
         StaticLayout sub = null;
         if (original != null && !original.isEmpty()) {
@@ -93,6 +135,9 @@ public final class TranslationPainter {
         float subH = sub == null ? 0 : sub.getHeight() + 2f * density;
         StaticLayout main = null;
         text.setColor(textColor);
+        text.setTypeface(face);
+        text.setLetterSpacing(letter);
+        text.setShadowLayer(shadow ? 3 * density : 0, 0, shadow ? density : 0, shadow ? 0xaa000000 : 0);
         for (float size = Math.max(min, max); size >= min; size -= scaled) {
             text.setTextSize(size);
             main = build(translation, text, inner, Integer.MAX_VALUE);
@@ -102,16 +147,26 @@ public final class TranslationPainter {
             text.setTextSize(min);
             main = build(translation, text, inner, Integer.MAX_VALUE);
         }
+        StaticLayout outline = null;
+        if (outlineDp > 0) {
+            stroke.set(text);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            stroke.setStrokeWidth(outlineDp * density * 2);
+            stroke.setColor(0xff000000);
+            stroke.clearShadowLayer();
+            outline = build(translation, stroke, inner, Integer.MAX_VALUE);
+        }
         float height = Math.max(box.height(), main.getHeight() + subH + 2 * pad);
-        height = Math.min(height, maxH - 2 * margin);
-        float top = Math.max(margin, Math.min(box.top, maxH - margin - height));
-        return new Laid(new RectF(left, top, left + width, top + height), main, sub, pad);
+        height = Math.min(height, safe.height());
+        float top = Math.max(safe.top, Math.min(box.top, safe.bottom - height));
+        return new Laid(new RectF(left, top, left + width, top + height), main, sub, outline, pad);
     }
 
-    private static StaticLayout build(String s, TextPaint p, int width, int maxLines) {
+    private StaticLayout build(String s, TextPaint p, int width, int maxLines) {
         StaticLayout.Builder b = StaticLayout.Builder.obtain(s, 0, s.length(), new TextPaint(p), width)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setLineSpacing(0f, 1.04f)
+                .setAlignment(align)
+                .setLineSpacing(0f, line)
                 .setIncludePad(false);
         if (maxLines != Integer.MAX_VALUE) b.setMaxLines(maxLines).setEllipsize(android.text.TextUtils.TruncateAt.END);
         return b.build();
@@ -120,13 +175,18 @@ public final class TranslationPainter {
     /** Draws a laid-out card at {@code alpha} (0..1). */
     public void draw(Canvas c, Laid laid, float alpha) {
         if (alpha <= 0f) return;
-        float r = 6f * density;
-        card.setColor(cardColor);
-        card.setAlpha(Math.round(255 * opacity * alpha));
-        c.drawRoundRect(laid.rect, r, r, card);
-        edge.setColor(edgeColor);
-        edge.setAlpha(Math.round(Color255(edgeColor) * alpha));
-        c.drawRoundRect(laid.rect, r, r, edge);
+        float r = radiusDp * density;
+        if (!clear && opacity > 0f) {
+            card.setColor(cardColor);
+            card.setAlpha(Math.round(255 * opacity * alpha));
+            c.drawRoundRect(laid.rect, r, r, card);
+        }
+        if (borderDp > 0f) {
+            edge.setStrokeWidth(borderDp * density);
+            edge.setColor(edgeColor);
+            edge.setAlpha(Math.round(Color255(edgeColor) * alpha));
+            c.drawRoundRect(laid.rect, r, r, edge);
+        }
         c.save();
         c.translate(laid.rect.left + laid.pad, laid.rect.top + laid.pad);
         int textAlpha = Math.round(255 * alpha);
@@ -137,6 +197,10 @@ public final class TranslationPainter {
         }
         // Clip so a very long translation never spills past its card.
         c.clipRect(0, 0, laid.rect.width() - 2 * laid.pad, laid.rect.height() - laid.pad);
+        if (laid.outline != null) {
+            laid.outline.getPaint().setAlpha(textAlpha);
+            laid.outline.draw(c);
+        }
         laid.main.getPaint().setAlpha(textAlpha);
         laid.main.draw(c);
         c.restore();
