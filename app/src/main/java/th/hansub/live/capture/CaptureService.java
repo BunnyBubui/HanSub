@@ -375,11 +375,15 @@ public final class CaptureService extends Service {
         th.hansub.live.subtitle.HistoryPrefs.prefs(this).registerOnSharedPreferenceChangeListener(historyPrefs);
         if(subtitles!=null){
             historyOverlay=new th.hansub.live.subtitle.HistoryOverlay(this,()->subtitles==null?null:subtitles.safeArea(),this::overCapture);
-            historyOverlay.setChipVisible(th.hansub.live.subtitle.HistoryPrefs.keep(this));
+            historyOverlay.setChipVisible(chipWanted());
             subtitles.onPlaced(b->{if(historyOverlay!=null)historyOverlay.follow(subtitles.bounds());});
             if(th.hansub.live.subtitle.HistoryPrefs.keep(this) && th.hansub.live.subtitle.HistoryPrefs.view(this)==th.hansub.live.subtitle.HistoryPrefs.VIEW_PANEL)
                 main.post(()->{if(historyOverlay!=null)historyOverlay.openPanel();});
         }
+    }
+    /** The floating clock button only appears when the person chose the history panel; otherwise it would sit over other apps. */
+    private boolean chipWanted(){
+        return th.hansub.live.subtitle.HistoryPrefs.keep(this) && th.hansub.live.subtitle.HistoryPrefs.view(this)==th.hansub.live.subtitle.HistoryPrefs.VIEW_PANEL;
     }
     /** Settings changed in the Studio while running: apply to the queue, the clock button and the subtitle. */
     private void applyHistorySettings(){
@@ -388,7 +392,7 @@ public final class CaptureService extends Service {
         session.settings.keepHistory=next.keepHistory;session.settings.catchUp=next.catchUp;
         session.settings.historyCap=next.historyCap;session.settings.minKeep=next.minKeep;
         if(historyOverlay!=null){
-            historyOverlay.setChipVisible(next.keepHistory && !stopping);
+            historyOverlay.setChipVisible(chipWanted() && !stopping);
             if(!next.keepHistory)historyOverlay.closePanel();
             else if(th.hansub.live.subtitle.HistoryPrefs.view(this)==th.hansub.live.subtitle.HistoryPrefs.VIEW_PANEL)historyOverlay.openPanel();
         }

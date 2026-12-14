@@ -39,6 +39,12 @@ public final class RoiPlacer {
     private CaptureRegion start;
     private LinearLayout hintBar;
     /**
+     * Three small windows instead of one full-screen one: a dim layer that never takes touches, the hint bar, and a
+     * window that wraps only the box. Everything else on screen stays tappable, so the person can switch to the
+     * video app (or any app) while the box is up.
+     */
+    private WindowManager.LayoutParams barParams, boxParams;
+    /**
      * The part of the display the box may use, in thousandths of the display: {minX, minY, maxX, maxY}.
      * Until the window reports its insets it is the whole display; afterwards it excludes status bar, navigation bar
      * and cutout, so the box and its handles can never be dragged under them (the landscape overflow).
@@ -73,7 +79,6 @@ public final class RoiPlacer {
         };
         root.setBackgroundColor(0x33000000);
         box = new BoxView(context);
-        root.addView(box, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout bar = new LinearLayout(context);
         bar.setOrientation(LinearLayout.VERTICAL);
@@ -95,26 +100,36 @@ public final class RoiPlacer {
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
         bp.topMargin = dp(10);
         bar.addView(buttons, bp);
-        FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        barParams.topMargin = dp(24);
-        root.addView(bar, barParams);
         hintBar = bar;
         updateHint();
 
+        int dim = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                        | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.TRANSLUCENT);
+                dim | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT);
         if (Build.VERSION.SDK_INT >= 28) {
             p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         p.gravity = Gravity.TOP | Gravity.START;
+        int touch = dim | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+        barParams = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, touch,
+                PixelFormat.TRANSLUCENT);
+        barParams.gravity = Gravity.TOP | Gravity.START;
+        barParams.y = dp(24);
+        boxParams = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, touch,
+                PixelFormat.TRANSLUCENT);
+        boxParams.gravity = Gravity.TOP | Gravity.START;
+        fillBoxParams();
         try {
             windows.addView(root, p);
+            windows.addView(box, boxParams);
+            windows.addView(hintBar, barParams);
         } catch (RuntimeException e) {
-            root = null;
+            close();
             return false;
         }
         return true;
@@ -123,8 +138,34 @@ public final class RoiPlacer {
     public void close() {
         if (root == null) return;
         try { windows.removeView(root); } catch (RuntimeException ignored) { }
+        if (box != null) try { windows.removeView(box); } catch (RuntimeException ignored) { }
+        if (hintBar != null) try { windows.removeView(hintBar); } catch (RuntimeException ignored) { }
         root = null;
         box = null;
+        hintBar = null;
+        barParams = null;
+        boxParams = null;
+    }
+
+    /** Sets the box window to wrap the box plus room for its handles and label. Returns true when it moved. */
+    private boolean fillBoxParams() {
+        if (box == null || boxParams == null) return false;
+        int[] s = screenSize();
+        int pad = dp(36);
+        int l = Math.round(box.b[0] * s[0] / 1000f) - pad, t = Math.round(box.b[1] * s[1] / 1000f) - pad;
+        int w = Math.round(box.b[2] * s[0] / 1000f) + pad - l, h = Math.round(box.b[3] * s[1] / 1000f) + pad - t;
+        if (boxParams.x == l && boxParams.y == t && boxParams.width == w && boxParams.height == h) return false;
+        boxParams.x = l;
+        boxParams.y = t;
+        boxParams.width = w;
+        boxParams.height = h;
+        return true;
+    }
+
+    /** Moves the box window after the box changed. */
+    private void layoutBox() {
+        if (windows == null || box == null || !fillBoxParams()) return;
+        try { windows.updateViewLayout(box, boxParams); } catch (RuntimeException ignored) { }
     }
 
     private void cancel() {
@@ -152,18 +193,15 @@ public final class RoiPlacer {
         limits = Geometry.limits(safe.left, safe.top, safe.right, safe.bottom, m.displayW, m.displayH);
         if (box != null) {
             box.b = Geometry.fit(box.b, limits);
+            layoutBox();
             box.invalidate();
         }
-        if (hintBar != null) {
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) hintBar.getLayoutParams();
-            th.hansub.live.tracking.Box local = safe.offset(-m.window.left, -m.window.top);
-            lp.gravity = Gravity.TOP | Gravity.START;
-            int width = Math.min(local.width(), dp(460));
-            hintBar.setMinimumWidth(0);
-            lp.width = width;
-            lp.leftMargin = local.left + (local.width() - width) / 2;
-            lp.topMargin = local.top + dp(8);
-            hintBar.setLayoutParams(lp);
+        if (hintBar != null && barParams != null) {
+            int width = Math.min(safe.width(), dp(460));
+            barParams.width = width;
+            barParams.x = safe.left + (safe.width() - width) / 2;
+            barParams.y = safe.top + dp(8);
+            try { windows.updateViewLayout(hintBar, barParams); } catch (RuntimeException ignored) { }
         }
     }
 
@@ -290,7 +328,8 @@ public final class RoiPlacer {
 
         private float[] toView() {
             int[] s = screenSize();
-            getLocationOnScreen(origin);
+            origin[0] = boxParams != null ? boxParams.x : 0;
+            origin[1] = boxParams != null ? boxParams.y : 0;
             return new float[]{b[0] * s[0] / 1000f - origin[0], b[1] * s[1] / 1000f - origin[1],
                     b[2] * s[0] / 1000f - origin[0], b[3] * s[1] / 1000f - origin[1]};
         }
@@ -331,6 +370,7 @@ public final class RoiPlacer {
                     if (grab == 4) b = Geometry.move(b, x - lastX, y - lastY, limits);
                     else if (grab >= 0) b = Geometry.corner(b, grab, x, y, limits);
                     lastX = x; lastY = y;
+                    layoutBox();
                     invalidate();
                     return true;
                 case MotionEvent.ACTION_UP:

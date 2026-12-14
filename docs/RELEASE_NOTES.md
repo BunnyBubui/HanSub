@@ -1,5 +1,12 @@
 # HanSub Release Notes
 
+## 0.12.1-r1: fixes from device screenshots
+
+- Screen subtitles: the floating clock button is gone unless the history panel mode is chosen; the previous translated line now shows by default above the current one, in a faded colour and medium size (Studio, History tab, can switch it back to latest only).
+- Box placement over a video: the full-screen layer no longer blocks touches, so you can open the video app (or any app) while the box and its hint bar are up. Only the box and the hint bar take touches.
+- Models tab: language packs use an icon button (download arrow or bin) with the "พร้อมใช้" state under it.
+- Not tested on a device.
+
 ## 0.12.0-r1: Ink and Jade skin
 
 - New default look: warm paper and ink grounds with a softer jade accent (light and dark).

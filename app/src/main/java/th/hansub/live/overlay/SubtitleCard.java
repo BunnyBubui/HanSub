@@ -241,8 +241,8 @@ public final class SubtitleCard extends View {
         if (earlier.length > 0 && showTranslation()) {
             older.setTypeface(face);
             older.setLetterSpacing(letter);
-            older.setTextSize(Math.max(12f, style.num(StyleKeys.TEXT_SP) * 0.78f) * scaled);
-            older.setColor(withAlpha(style.color(StyleKeys.TEXT_COLOR), 0xc8));
+            older.setTextSize(Math.max(13f, style.num(StyleKeys.TEXT_SP) * 0.88f) * scaled);
+            older.setColor(withAlpha(style.color(StyleKeys.TEXT_COLOR), 0x80));
             older.setShadowLayer(shadow ? 3 * density : 0, 0, shadow ? density : 0, shadow ? 0xaa000000 : 0);
             earlierLayouts = new StaticLayout[earlier.length];
             for (int i = 0; i < earlier.length; i++) earlierLayouts[i] = OverlayText.layout(earlier[i], older, inner, align, line, 2);
