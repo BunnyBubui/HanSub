@@ -293,6 +293,8 @@ public final class InlineOverlay {
         private final DashPathEffect dash;
         private final float d;
         private long lastFrame;
+        private final List<Item> visibleScratch = new ArrayList<>();
+        private final List<Box> occupiedScratch = new ArrayList<>();
 
         Layer(Context c) {
             super(c);
@@ -319,8 +321,10 @@ public final class InlineOverlay {
             lastFrame = now;
             boolean moving = false;
             Box area = safeArea();
-            List<Item> visible = new ArrayList<>();
-            List<Box> occupied = new ArrayList<>();
+            List<Item> visible = visibleScratch;
+            List<Box> occupied = occupiedScratch;
+            visible.clear();
+            occupied.clear();
             Iterator<Map.Entry<Long, Item>> iter = items.entrySet().iterator();
             while (iter.hasNext()) {
                 Item it = iter.next().getValue();

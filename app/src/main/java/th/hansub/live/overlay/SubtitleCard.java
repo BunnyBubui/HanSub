@@ -42,6 +42,11 @@ public final class SubtitleCard extends View {
     private int activeHandle = -1, accent = 0xff5cc8b8;
     private long transitionMs = 160;
 
+    private final RectF inner = new RectF();
+    private LinearGradient sheenShader, fadeShader;
+    private float sheenH = -1, fadeH = -1;
+    private int fadeColor;
+
     public SubtitleCard(Context c) {
         super(c);
         density = c.getResources().getDisplayMetrics().density;
@@ -251,7 +256,11 @@ public final class SubtitleCard extends View {
             c.drawRoundRect(rect, r, r, bg);
             if (surface == StyleKeys.SURFACE_GLASS) {
                 // Glass Lite: a soft sheen at the top instead of a real blur; no extra capture of the app below.
-                sheen.setShader(new LinearGradient(0, 0, 0, h * 0.6f, 0x26ffffff, 0x00ffffff, Shader.TileMode.CLAMP));
+                if (sheenH != h) {
+                    sheenH = h;
+                    sheenShader = new LinearGradient(0, 0, 0, h * 0.6f, 0x26ffffff, 0x00ffffff, Shader.TileMode.CLAMP);
+                }
+                sheen.setShader(sheenShader);
                 c.drawRoundRect(rect, r, r, sheen);
             }
         }
@@ -259,8 +268,8 @@ public final class SubtitleCard extends View {
         if (bw > 0) {
             border.setStrokeWidth(bw);
             border.setColor(style.color(StyleKeys.BORDER_COLOR));
-            RectF in = new RectF(bw / 2, bw / 2, w - bw / 2, h - bw / 2);
-            c.drawRoundRect(in, r, r, border);
+            inner.set(bw / 2, bw / 2, w - bw / 2, h - bw / 2);
+            c.drawRoundRect(inner, r, r, border);
         }
         float p = pad();
         c.save();
@@ -307,7 +316,13 @@ public final class SubtitleCard extends View {
         if (overflow && !expanded) {
             // More text than space: fade the last line and say how to read the rest.
             int base = style.color(StyleKeys.BG_COLOR) | 0xff000000;
-            fade.setShader(new LinearGradient(0, h - 28 * density, 0, h, base & 0x00ffffff, OverlayText.withOpacity(base, Math.max(0.6f, opacity)), Shader.TileMode.CLAMP));
+            int end = OverlayText.withOpacity(base, Math.max(0.6f, opacity));
+            if (fadeH != h || fadeColor != end) {
+                fadeH = h;
+                fadeColor = end;
+                fadeShader = new LinearGradient(0, h - 28 * density, 0, h, base & 0x00ffffff, end, Shader.TileMode.CLAMP);
+            }
+            fade.setShader(fadeShader);
             c.drawRect(0, h - 28 * density, w, h, fade);
             if (touchHint) {
                 small.setColor(style.color(StyleKeys.TEXT_COLOR));
