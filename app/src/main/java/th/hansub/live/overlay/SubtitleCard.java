@@ -43,6 +43,13 @@ public final class SubtitleCard extends View {
     private long transitionMs = 160;
 
     private final RectF inner = new RectF();
+    /** Earlier translated lines shown above the current one ("latest + previous" mode), oldest first. */
+    private CharSequence[] earlier = new CharSequence[0];
+    private StaticLayout[] earlierLayouts = new StaticLayout[0];
+    private final TextPaint older = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint divider = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** The translation slot holds a "translating…" note, drawn quieter than a real translation. */
+    private boolean pendingNote;
     private LinearGradient sheenShader, fadeShader;
     private float sheenH = -1, fadeH = -1;
     private int fadeColor;
@@ -118,6 +125,26 @@ public final class SubtitleCard extends View {
             previous = null;
         }
         setContentDescription(t.length() > 0 ? t : s);
+        invalidate();
+    }
+
+    /**
+     * Earlier lines above the current subtitle, oldest first, smaller and dimmer than the current one so the order is
+     * clear. Empty hides them. Only real, finished translations go here, never a guess for the current line.
+     */
+    public void setEarlier(java.util.List<? extends CharSequence> lines) {
+        CharSequence[] next = lines == null ? new CharSequence[0] : lines.toArray(new CharSequence[0]);
+        if (java.util.Arrays.equals(next, earlier)) return;
+        earlier = next;
+        laidWidth = -1;
+        requestLayout();
+        invalidate();
+    }
+
+    /** Marks the translation text as a status note ("กำลังแปล…") rather than a translation. */
+    public void setPendingNote(boolean on) {
+        if (pendingNote == on) return;
+        pendingNote = on;
         invalidate();
     }
 
@@ -211,10 +238,23 @@ public final class SubtitleCard extends View {
             }
             prevLayout = previous == null ? null : OverlayText.layout(previous, text, inner, align, line);
         }
+        if (earlier.length > 0 && showTranslation()) {
+            older.setTypeface(face);
+            older.setLetterSpacing(letter);
+            older.setTextSize(Math.max(12f, style.num(StyleKeys.TEXT_SP) * 0.78f) * scaled);
+            older.setColor(withAlpha(style.color(StyleKeys.TEXT_COLOR), 0xc8));
+            older.setShadowLayer(shadow ? 3 * density : 0, 0, shadow ? density : 0, shadow ? 0xaa000000 : 0);
+            earlierLayouts = new StaticLayout[earlier.length];
+            for (int i = 0; i < earlier.length; i++) earlierLayouts[i] = OverlayText.layout(earlier[i], older, inner, align, line, 2);
+        } else {
+            earlierLayouts = new StaticLayout[0];
+        }
         small.setTextSize(10 * scaled);
         small.setColor(withAlpha(style.color(StyleKeys.TEXT_COLOR), 0x99));
         statsLayout = stats.length() > 0 ? OverlayText.layout(stats, small, inner, Layout.Alignment.ALIGN_CENTER, 1f) : null;
         float h = 2 * p;
+        for (StaticLayout l : earlierLayouts) h += l.getHeight() + 3 * density;
+        if (earlierLayouts.length > 0) h += 6 * density;
         if (srcLayout != null) h += srcLayout.getHeight();
         if (srcLayout != null && trLayout != null) h += 3 * density;
         if (trLayout != null) h += trLayout.getHeight();
@@ -275,6 +315,17 @@ public final class SubtitleCard extends View {
         c.save();
         c.clipRect(0, 0, w, h);
         c.translate(p, p);
+        if (earlierLayouts.length > 0) {
+            for (StaticLayout l : earlierLayouts) {
+                l.draw(c);
+                c.translate(0, l.getHeight() + 3 * density);
+            }
+            // A hairline between earlier lines and the current one.
+            divider.setColor(withAlpha(style.color(StyleKeys.TEXT_COLOR), 0x40));
+            divider.setStrokeWidth(Math.max(1f, density * 0.7f));
+            c.drawLine(0, 2 * density, w - 2 * p, 2 * density, divider);
+            c.translate(0, 6 * density);
+        }
         boolean srcFirst = style.flag(StyleKeys.SOURCE_FIRST);
         if (srcFirst && srcLayout != null) {
             srcLayout.draw(c);
@@ -293,7 +344,7 @@ public final class SubtitleCard extends View {
             }
             c.save();
             c.translate(0, 4 * density * (1 - t));
-            int alpha = Math.round(255 * t);
+            int alpha = Math.round((pendingNote ? 150 : 255) * t);
             if (strokeLayout != null) {
                 strokeLayout.getPaint().setAlpha(alpha);
                 strokeLayout.draw(c);

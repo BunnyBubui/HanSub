@@ -223,7 +223,9 @@ public final class Ui {
                 bar.setPadding(left + dp(c, 20), dp(c, 12), right + dp(c, 20), dp(c, 12) + (navShown ? 0 : bottom));
                 under += dp(c, 78);
             }
-            int pad = dp(c, 32) + (ime > 0 ? ime : (!barShown && !navShown ? bottom : 0));
+            // The action bar and tab bar sit below the scroll view (not over it), so the last row only needs breathing
+            // room above them; without either, the content runs to the navigation bar and needs its inset.
+            int pad = dp(c, barShown ? 48 : 32) + (ime > 0 ? ime : (!barShown && !navShown ? bottom : 0));
             body.setPadding(dp(c, 20), dp(c, 2), dp(c, 20), pad);
             notice.setBottomInset(bottom + under);
             scroll.post(() -> onScrolled(scroll.getScrollY()));
@@ -687,8 +689,11 @@ public final class Ui {
             GradientDrawable t = new GradientDrawable();
             t.setColor(Glass.LIGHT ? 0xffffffff : 0xff3a3d44);
             t.setCornerRadius(dp(c, 9));
+            // A hairline instead of elevation: in a FrameLayout a raised child is drawn above its siblings, so the
+            // white light-theme thumb (elevation 1dp) covered the selected label. That was the "blank selected chip".
+            t.setStroke(Math.max(1, dp(c, 0.8f)), Glass.LIGHT ? 0x1f000000 : 0x26ffffff);
             thumb.setBackground(t);
-            thumb.setElevation(Glass.LIGHT ? dp(c, 1) : 0);
+            thumb.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(thumb, new FrameLayout.LayoutParams(0, -1));
             items = new LinearLayout(c);
             for (int i = 0; i < options.length; i++) {
@@ -697,6 +702,16 @@ public final class Ui {
                 label.setGravity(Gravity.CENTER);
                 label.setClickable(true);
                 label.setMinHeight(dp(c, 38));
+                label.setSingleLine(true);
+                label.setPadding(dp(c, 10), 0, dp(c, 10), 0);
+                label.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                    @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                        super.onInitializeAccessibilityNodeInfo(host, info);
+                        info.setClassName("android.widget.RadioButton");
+                        info.setCheckable(true);
+                        info.setChecked(host.isSelected());
+                    }
+                });
                 label.setOnClickListener(v -> {
                     if (index == selected) return;
                     select(index, true);
@@ -714,6 +729,23 @@ public final class Ui {
         public Segmented onPick(IntConsumer l) {
             listener = l;
             return this;
+        }
+
+        public int selected() { return selected; }
+
+        /** Width every label needs on one line, padding included. */
+        int naturalWidth() {
+            int sum = getPaddingLeft() + getPaddingRight();
+            int widest = 0;
+            for (TextView l : labels) widest = Math.max(widest, (int) Math.ceil(l.getPaint().measureText(l.getText().toString())) + l.getPaddingLeft() + l.getPaddingRight());
+            // Equal segments, so the widest label decides.
+            return sum + widest * labels.size();
+        }
+
+        @Override protected void onMeasure(int w, int h) {
+            // Inside a horizontal scroller the width is open: take what the labels need.
+            if (MeasureSpec.getMode(w) == MeasureSpec.UNSPECIFIED) w = MeasureSpec.makeMeasureSpec(naturalWidth(), MeasureSpec.EXACTLY);
+            super.onMeasure(w, h);
         }
 
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -748,11 +780,35 @@ public final class Ui {
             for (int i = 0; i < labels.size(); i++) {
                 TextView l = labels.get(i);
                 boolean on = i == selected;
-                l.setTextColor(on ? Glass.TEXT : Glass.TEXT2);
+                l.setTextColor(on ? (Glass.LIGHT ? Glass.ACCENT_INK : Glass.TEXT) : Glass.TEXT2);
                 l.setTypeface(android.graphics.Typeface.create(on ? "sans-serif-medium" : "sans-serif", android.graphics.Typeface.NORMAL));
                 l.setSelected(on);
             }
         }
+    }
+
+    /**
+     * Wraps a segmented control so it scrolls sideways when its labels do not fit (many languages, long tab names,
+     * large font scale) instead of squeezing or cutting them. When they fit it simply fills the width. The edges
+     * fade to show there is more, and the selected option is scrolled into view.
+     */
+    public static View scrolling(Segmented seg, int heightPx) {
+        Context c = seg.getContext();
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(c);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setFillViewport(true);
+        hs.setHorizontalFadingEdgeEnabled(true);
+        hs.setFadingEdgeLength(dp(c, 24));
+        hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hs.addView(seg, new FrameLayout.LayoutParams(-2, heightPx));
+        hs.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int n = seg.labels.size();
+            if (n == 0 || seg.getWidth() <= hs.getWidth()) return;
+            int each = seg.getWidth() / n;
+            int want = each * seg.selected - (hs.getWidth() - each) / 2;
+            hs.scrollTo(Math.max(0, want), 0);
+        });
+        return hs;
     }
 
     /** A thin progress line that eases to each new value, or sweeps while the size is not known. */

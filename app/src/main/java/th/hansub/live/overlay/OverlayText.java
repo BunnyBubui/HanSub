@@ -38,6 +38,14 @@ public final class OverlayText {
                 .setAlignment(align).setLineSpacing(0f, line).setIncludePad(false).build();
     }
 
+    /** Like {@link #layout} but at most {@code maxLines}, ending in "…" (for earlier subtitle lines). */
+    public static StaticLayout layout(CharSequence text, TextPaint paint, int width, Layout.Alignment align, float line, int maxLines) {
+        CharSequence t = text == null ? "" : text;
+        return StaticLayout.Builder.obtain(t, 0, t.length(), paint, Math.max(1, width))
+                .setAlignment(align).setLineSpacing(0f, line).setIncludePad(false)
+                .setMaxLines(Math.max(1, maxLines)).setEllipsize(android.text.TextUtils.TruncateAt.END).build();
+    }
+
     /** Colour with its alpha multiplied by {@code opacity} (0..1). */
     public static int withOpacity(int argb, float opacity) {
         int a = Math.round(((argb >>> 24) & 0xff) * Math.max(0f, Math.min(1f, opacity)));

@@ -29,7 +29,6 @@ import th.hansub.live.R;
 import th.hansub.live.ModelCatalog;
 import th.hansub.live.DialogueContext;
 import th.hansub.live.RemoteContextTranslator;
-import th.hansub.live.core.SegmentCoordinator;
 import th.hansub.live.security.CredentialStore;
 import th.hansub.live.translation.LocalTranslationEngine;
 import th.hansub.live.overlay.SubtitleWindow;
@@ -42,6 +41,12 @@ public final class CaptureService extends Service {
     public static final String PLACE="th.hansub.live.capture.PLACE";
     /** Opens edit mode on the floating subtitle (move and resize it on screen). */
     public static final String EDIT_SUBTITLE="th.hansub.live.capture.EDIT_SUBTITLE";
+    /** Opens or closes the floating subtitle history. */
+    public static final String HISTORY="th.hansub.live.capture.HISTORY";
+    /** Stops capture and cancels lines still waiting for translation (plain STOP lets them finish first). */
+    public static final String STOP_ALL="th.hansub.live.capture.STOP_ALL";
+    /** True while capture has stopped but waiting lines are still being translated. */
+    public static volatile boolean finishing;
     /** Boolean extra on START: open the placer over the video app before reading captions. */
     public static final String EXTRA_PLACE_ON_SCREEN="place_on_screen";
     private static final String CHANNEL="hansub_screen";
@@ -69,23 +74,29 @@ public final class CaptureService extends Service {
     private int nextRegion;
     private volatile String latestText="",latestThai="";
     private volatile int captureEpoch;
-    private final SegmentCoordinator segments=new SegmentCoordinator();
     private DialogueContext[] contexts;
     private LocalTranslationEngine translator;
     private RemoteContextTranslator remote;
     private String mode,endpoint,token;
     private boolean translationReady;
-    private int pendingRegion=-1;
-    private String pendingText;
     /** True while the user draws the box on screen: frames are skipped so the box is never read. */
     private volatile boolean placing;
-    private int transcriptSeq;
     /** Captions that grow a few characters at a time update one line instead of adding new ones. */
-    private final th.hansub.live.tracking.SubtitleMerger merger=new th.hansub.live.tracking.SubtitleMerger();
     private th.hansub.live.translation.Glossary glossary=th.hansub.live.translation.Glossary.EMPTY;
     private boolean glossaryLocal;
-    private String lastLineKey;
     private RoiPlacer placer;
+    /** Every confirmed line and its translation job; see {@link th.hansub.live.subtitle.SubtitleSession}. */
+    private th.hansub.live.subtitle.SubtitleSession session;
+    private th.hansub.live.subtitle.HistoryOverlay historyOverlay;
+    private final java.util.Map<Long,List<String>> contextFor=new java.util.HashMap<>();
+    private final java.util.Set<Long> recorded=new java.util.HashSet<>(),cloudAsked=new java.util.HashSet<>();
+    private boolean stopping;
+    private long stopAt;
+    private final Runnable translatingNote=this::renderLive;
+    private final Runnable drainCheck=this::checkDrain;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener historyPrefs=(p,key)->{
+        if(key!=null && key.startsWith("subhist_"))applyHistorySettings();
+    };
 
     private final MediaProjection.Callback callback=new MediaProjection.Callback(){
         @Override public void onStop(){status="ระบบหยุดการแชร์หน้าจอแล้ว";stopSelf();}
@@ -95,11 +106,23 @@ public final class CaptureService extends Service {
     };
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public int onStartCommand(Intent intent,int flags,int startId){
-        if(intent==null || STOP.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(intent==null || STOP_ALL.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(STOP.equals(intent.getAction())){
+            // Capture stops now; lines OCR already confirmed finish translating unless catching up is off.
+            if(active && session!=null && session.settings.catchUp && session.remaining()>0)beginDrain();
+            else stopSelf();
+            return START_NOT_STICKY;
+        }
+        if(HISTORY.equals(intent.getAction())){
+            if(historyOverlay!=null)historyOverlay.toggle();
+            else startActivity(new Intent(this,th.hansub.live.subtitle.SubtitleHistoryActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return START_NOT_STICKY;
+        }
         if(PLACE.equals(intent.getAction())){if(active)openPlacer();return START_NOT_STICKY;}
         if(EDIT_SUBTITLE.equals(intent.getAction())){if(active && subtitles!=null)subtitles.startEdit();return START_NOT_STICKY;}
         if(active)return START_NOT_STICKY;
-        if(!START.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(!START.equals(intent.getAction())){if(!stopping)stopSelf();return START_NOT_STICKY;}
+        if(stopping)abandonDrain();
         Intent consent=Build.VERSION.SDK_INT>=33?intent.getParcelableExtra(CONSENT,Intent.class):intent.getParcelableExtra(CONSENT);
         if(consent==null || intent.getIntExtra(RESULT,0)!=android.app.Activity.RESULT_OK){
             status="ไม่ได้รับสิทธิ์จับภาพ";stopSelf();return START_NOT_STICKY;
@@ -127,6 +150,7 @@ public final class CaptureService extends Service {
             english="en".equals(getSharedPreferences("hansub",MODE_PRIVATE).getString("ocr_language","zh"));
             ocr=new th.hansub.live.ocr.ScreenOcr(english);
             openSubtitles();
+            openSession();
             setupTranslation();
             configure(size[0],size[1],true);
             active=true;
@@ -193,7 +217,7 @@ public final class CaptureService extends Service {
         regions=new CaptureProfiles(this).load(profile,sourceW>sourceH);
         for(CaptureRegion ignored:regions)samplers.add(new FrameSampler());
         lastSample=0;interval=250;nextRegion=0;
-        captureEpoch++;segments.invalidate();pendingRegion=-1;pendingText=null;merger.reset();lastLineKey=null;
+        captureEpoch++;
         latestText="";latestThai="";resetContexts();if(ocr!=null)ocr.reset();
     }
     /** Shows the box over the app being watched. Saving replaces the first box of that orientation. */
@@ -269,12 +293,14 @@ public final class CaptureService extends Service {
         translator=english?LocalTranslationEngine.english():new LocalTranslationEngine(mode);
         // The cloud backend is built for Chinese; English captions stay on the device.
         if(ModelCatalog.isCloud(mode) && !english)remote=new RemoteContextTranslator();
-        translator.prepare((v,error)->{
+        if(session!=null)session.setPaused(true);
+        translator.prepare((v,error)->main.post(()->{
             if(closing)return;
             translationReady=error==null;
-            if(!translationReady){latestThai="เตรียมโมเดลแปลไม่สำเร็จ";return;}
-            if(pendingText!=null){String text=pendingText;int region=pendingRegion;pendingText=null;translateOcr(region,text);}
-        });
+            if(!translationReady){latestThai="เตรียมโมเดลแปลไม่สำเร็จ";if(subtitles!=null)subtitles.show("","เตรียมโมเดลแปลไม่สำเร็จ");return;}
+            // Lines seen while the model was loading waited in the queue instead of only the last one being kept.
+            if(session!=null)session.setPaused(false);
+        }));
     }
     private void openSubtitles(){
         if(!android.provider.Settings.canDrawOverlays(this))return;
@@ -302,30 +328,182 @@ public final class CaptureService extends Service {
     private void showLine(String source,String thai){
         main.post(()->{if(!closing && subtitles!=null)subtitles.show(subtitleOverRegions()?"":source,thai);});
     }
+    /**
+     * A line OCR confirmed. It becomes an event at once (so it can't be lost to a newer frame) and joins the
+     * translation queue; see {@link th.hansub.live.subtitle.SubtitleSession} for ordering and limits.
+     */
     private void translateOcr(int region,String text){
-        if(closing || text==null || text.trim().isEmpty() || region<0 || region>=4)return;
+        if(closing || stopping || session==null || text==null || text.trim().isEmpty() || region<0 || region>=4)return;
         if(text.length()>400)text=text.substring(0,400);
         latestText=text;
-        latestThai="";
-        if(!translationReady){pendingText=text;pendingRegion=region;return;}
-        final String source=text;
-        final SegmentCoordinator.Ticket ticket=segments.issue(true);
-        final String lineKey=merger.continues(source) && lastLineKey!=null ? lastLineKey : "o"+(++transcriptSeq);
-        lastLineKey=lineKey;
+        th.hansub.live.subtitle.SubtitleEvent e=session.observe(region,text);
+        if(e==null || contexts==null)return;
         DialogueContext context=contexts[region];
-        List<String> history=context.previous();context.record(source);
-        String input=glossaryLocal && !english ? glossary.apply(source) : source;
-        translator.translate(input,(thai,error)->{
-            if(!closing && segments.acceptLocal(ticket) && error==null && thai!=null){latestThai=thai;showLine(source,thai);
-                th.hansub.live.Transcript.put(lineKey,source,thai,SystemClock.elapsedRealtime());
-                th.hansub.live.data.History.record(this,"subtitle",source,thai);}
-        });
-        if(remote!=null && endpoint.startsWith("https://") && token!=null && !token.trim().isEmpty()){
-            remote.translate(endpoint,token,mode,source,history,context.glossary(),(thai,error)->{
-                if(!closing && thai!=null && segments.acceptCloud(ticket)){latestThai=thai;showLine(source,thai);
-                    th.hansub.live.Transcript.put(lineKey,source,thai,SystemClock.elapsedRealtime());}
-            });
+        if(e.revision()==0){contextFor.put(e.id,context.previous());context.record(text);}
+    }
+    /** Runs one queued job on the translator chosen for this session; the answer goes back by event id. */
+    private void runTranslation(th.hansub.live.subtitle.SubtitleSession.Job job){
+        final th.hansub.live.subtitle.SubtitleSession s=session;
+        if(s==null)return;
+        if(translator==null){main.post(()->s.complete(job,null,new IllegalStateException("closed")));return;}
+        String input=glossaryLocal && !english ? glossary.apply(job.source) : job.source;
+        translator.translate(input,(thai,error)->main.post(()->{if(!s.closed())s.complete(job,thai,error);}));
+        th.hansub.live.subtitle.SubtitleEvent e=s.find(job.eventId);
+        // The cloud is asked once per line (not per retry), when the person set it up; its answer replaces the local one.
+        if(e!=null && remote!=null && endpoint.startsWith("https://") && token!=null && !token.trim().isEmpty() && cloudAsked.add(job.eventId*31+job.revision)){
+            List<String> history=contextFor.get(job.eventId);
+            remote.translate(endpoint,token,mode,job.source,history==null?new ArrayList<>():history,contexts[e.region].glossary(),(thai,error)->main.post(()->{
+                if(thai!=null && !s.closed())s.improve(job.eventId,job.revision,thai);
+            }));
         }
+    }
+    private void openSession(){
+        th.hansub.live.subtitle.SubtitleSession.Host host=new th.hansub.live.subtitle.SubtitleSession.Host(){
+            @Override public long now(){return SystemClock.elapsedRealtime();}
+            @Override public void translate(th.hansub.live.subtitle.SubtitleSession.Job job){runTranslation(job);}
+            @Override public void postDelayed(Runnable r,long ms){main.postDelayed(r,ms);}
+            @Override public boolean transientError(Throwable error){return !(error instanceof IllegalStateException);}
+        };
+        session=new th.hansub.live.subtitle.SubtitleSession(host,th.hansub.live.subtitle.HistoryPrefs.settings(this));
+        session.addListener(new th.hansub.live.subtitle.SubtitleSession.Listener(){
+            @Override public void changed(th.hansub.live.subtitle.SubtitleEvent e){onEventChanged(e);}
+            @Override public void cleared(){contextFor.clear();renderLive();}
+            @Override public void live(th.hansub.live.subtitle.SubtitleEvent current){onLive(current);}
+        });
+        contextFor.clear();recorded.clear();cloudAsked.clear();
+        th.hansub.live.subtitle.HistoryHub.begin(session);
+        th.hansub.live.subtitle.HistoryPrefs.prefs(this).registerOnSharedPreferenceChangeListener(historyPrefs);
+        if(subtitles!=null){
+            historyOverlay=new th.hansub.live.subtitle.HistoryOverlay(this,()->subtitles==null?null:subtitles.safeArea(),this::overCapture);
+            historyOverlay.setChipVisible(th.hansub.live.subtitle.HistoryPrefs.keep(this));
+            subtitles.onPlaced(b->{if(historyOverlay!=null)historyOverlay.follow(subtitles.bounds());});
+            if(th.hansub.live.subtitle.HistoryPrefs.keep(this) && th.hansub.live.subtitle.HistoryPrefs.view(this)==th.hansub.live.subtitle.HistoryPrefs.VIEW_PANEL)
+                main.post(()->{if(historyOverlay!=null)historyOverlay.openPanel();});
+        }
+    }
+    /** Settings changed in the Studio while running: apply to the queue, the clock button and the subtitle. */
+    private void applyHistorySettings(){
+        if(session==null)return;
+        th.hansub.live.subtitle.SubtitleSession.Settings next=th.hansub.live.subtitle.HistoryPrefs.settings(this);
+        session.settings.keepHistory=next.keepHistory;session.settings.catchUp=next.catchUp;
+        session.settings.historyCap=next.historyCap;session.settings.minKeep=next.minKeep;
+        if(historyOverlay!=null){
+            historyOverlay.setChipVisible(next.keepHistory && !stopping);
+            if(!next.keepHistory)historyOverlay.closePanel();
+            else if(th.hansub.live.subtitle.HistoryPrefs.view(this)==th.hansub.live.subtitle.HistoryPrefs.VIEW_PANEL)historyOverlay.openPanel();
+        }
+        renderLive();
+    }
+    private void onEventChanged(th.hansub.live.subtitle.SubtitleEvent e){
+        if(e.status().terminal())contextFor.remove(e.id);
+        if(e.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED){
+            // Export and saved history get every translated line, late ones included, once (a cloud answer replaces the text).
+            th.hansub.live.Transcript.put("o"+e.id,e.source(),e.translated(),SystemClock.elapsedRealtime());
+            if(recorded.add(e.id))th.hansub.live.data.History.record(this,"subtitle",e.source(),e.translated());
+            if(e.late())renderLive();
+        }
+        if(stopping)main.post(this::refreshDrainNotification);
+    }
+    private void onLive(th.hansub.live.subtitle.SubtitleEvent current){
+        main.removeCallbacks(translatingNote);
+        if(current==null)return;
+        if(current.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED){latestThai=current.translated();renderLive();}
+        // A short grace period, so a fast translation does not flash "translating" first.
+        else main.postDelayed(translatingNote,600);
+    }
+    /**
+     * Draws the live subtitle from the session: the newest line with its own translation, or a quiet
+     * "translating" note for it; never an older line's translation passed off as the new one.
+     */
+    private void renderLive(){
+        if(closing || subtitles==null || session==null)return;
+        th.hansub.live.subtitle.SubtitleEvent c=session.current();
+        if(c==null)return;
+        List<String> earlier=new ArrayList<>();
+        if(th.hansub.live.subtitle.HistoryPrefs.keep(this) && th.hansub.live.subtitle.HistoryPrefs.view(this)==th.hansub.live.subtitle.HistoryPrefs.VIEW_PREVIOUS){
+            for(th.hansub.live.subtitle.SubtitleEvent p:session.previous(th.hansub.live.subtitle.HistoryPrefs.previous(this)))earlier.add(p.translated());
+        }
+        boolean done=c.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED;
+        // While the new line is still translating, the last finished line stays readable above it, smaller and
+        // separated, so it is clearly the previous line and not the translation of the new one.
+        if(!done && earlier.isEmpty())for(th.hansub.live.subtitle.SubtitleEvent p:session.previous(1))earlier.add(p.translated());
+        String thai=done?c.translated():c.status()==th.hansub.live.subtitle.SubtitleEvent.Status.FAILED?"แปลไม่สำเร็จ":"กำลังแปล…";
+        subtitles.show(subtitleOverRegions()?"":c.source(),thai,!done,earlier);
+    }
+    private boolean overCapture(th.hansub.live.tracking.Box b){
+        if(b==null || sourceW<=0 || sourceH<=0)return false;
+        List<CaptureRegion> list;
+        synchronized(gate){list=new ArrayList<>(regions);}
+        for(CaptureRegion r:list){
+            th.hansub.live.tracking.Box rb=new th.hansub.live.tracking.Box(r.left*sourceW/1000,r.top*sourceH/1000,r.right*sourceW/1000,r.bottom*sourceH/1000);
+            if(rb.intersects(b))return true;
+        }
+        return false;
+    }
+    // ---- stopping ---------------------------------------------------------------------------------------------
+    /** Stops capture and OCR now; keeps the translator until the waiting lines are done (at most 45 s). */
+    private void beginDrain(){
+        stopping=true;finishing=true;stopAt=SystemClock.elapsedRealtime();
+        session.stopCapture();
+        releaseCapture();
+        active=false;
+        if(historyOverlay!=null)historyOverlay.setChipVisible(false);
+        status="หยุดจับภาพแล้ว กำลังแปลรายการที่เหลือ";
+        refreshDrainNotification();
+        main.postDelayed(drainCheck,500);
+    }
+    private void checkDrain(){
+        if(!stopping)return;
+        if(session==null || session.remaining()==0 || SystemClock.elapsedRealtime()-stopAt>45_000){stopSelf();return;}
+        main.postDelayed(drainCheck,500);
+    }
+    private void refreshDrainNotification(){
+        if(!stopping || session==null)return;
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        if(nm==null)return;
+        PendingIntent all=PendingIntent.getService(this,5,new Intent(this,CaptureService.class).setAction(STOP_ALL),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent hist=PendingIntent.getActivity(this,6,new Intent(this,th.hansub.live.subtitle.SubtitleHistoryActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        try{
+            nm.notify(ID,new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("หยุดจับภาพแล้ว").setContentText("กำลังแปลรายการที่เหลือ "+session.remaining()+" บรรทัด")
+                .setContentIntent(hist).setOngoing(true).setOnlyAlertOnce(true)
+                .addAction(R.drawable.ic_notification,"ประวัติ",hist)
+                .addAction(R.drawable.ic_notification,"หยุดทั้งหมด",all).build());
+        }catch(RuntimeException ignored){}
+    }
+    /** A new capture starts while the last one was still finishing: cancel the leftovers and start clean. */
+    private void abandonDrain(){
+        main.removeCallbacks(drainCheck);
+        stopping=false;finishing=false;
+        closeSession(false);
+        if(translator!=null){translator.close();translator=null;}
+        if(remote!=null){remote.close();remote=null;}
+        if(subtitles!=null){subtitles.close();subtitles=null;}
+        closing=false;
+    }
+    private void closeSession(boolean ending){
+        main.removeCallbacks(translatingNote);
+        th.hansub.live.subtitle.HistoryPrefs.prefs(this).unregisterOnSharedPreferenceChangeListener(historyPrefs);
+        if(historyOverlay!=null){historyOverlay.close();historyOverlay=null;}
+        if(session!=null){
+            session.close();
+            th.hansub.live.subtitle.HistoryHub.end(session,ending && th.hansub.live.subtitle.HistoryPrefs.keep(this) && th.hansub.live.subtitle.HistoryPrefs.afterStop(this));
+            session=null;
+        }
+        contextFor.clear();cloudAsked.clear();
+    }
+    /** Releases the screen capture, OCR and region boxes (not the translator or the subtitle window). */
+    private void releaseCapture(){
+        captureEpoch++;
+        if(placer!=null){placer.close();placer=null;}placing=false;
+        if(ocr!=null){ocr.close();ocr=null;}
+        synchronized(gate){
+            if(display!=null){display.release();display=null;}
+            if(reader!=null){reader.setOnImageAvailableListener(null,null);reader.close();reader=null;}
+            for(FrameSampler s:samplers)s.clear();samplers.clear();regions.clear();
+        }
+        if(projection!=null){projection.unregisterCallback(callback);projection.stop();projection=null;}
+        if(thread!=null){thread.quitSafely();thread=null;worker=null;}
     }
     @Override public void onConfigurationChanged(Configuration c){
         super.onConfigurationChanged(c);
@@ -333,12 +511,14 @@ public final class CaptureService extends Service {
         if(subtitles!=null)subtitles.requestLayout();
     }
     @Override public void onDestroy(){
-        closing=true;active=false;segments.invalidate();captureEpoch++;
+        closing=true;active=false;captureEpoch++;
+        stopping=false;finishing=false;main.removeCallbacks(drainCheck);
+        closeSession(true);
         if(placer!=null){placer.close();placer=null;}placing=false;
         if(subtitles!=null){subtitles.close();subtitles=null;}
         if(translator!=null){translator.close();translator=null;}
         if(remote!=null){remote.close();remote=null;}
-        contexts=null;pendingText=null;latestThai="";token=null;
+        contexts=null;latestThai="";token=null;
         if(ocr!=null){ocr.close();ocr=null;}latestText="";
         synchronized(gate){
             if(display!=null){display.release();display=null;}

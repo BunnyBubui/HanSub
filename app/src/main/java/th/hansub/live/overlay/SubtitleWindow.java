@@ -175,6 +175,16 @@ public final class SubtitleWindow {
         afterText();
     }
 
+    /**
+     * The live line with optional earlier lines above it. {@code pending} marks the translation slot as a status
+     * note for a line still translating, so an old translation is never shown as if it belonged to the new line.
+     */
+    public void show(CharSequence source, CharSequence translated, boolean pending, java.util.List<? extends CharSequence> earlierLines) {
+        card.setEarlier(earlierLines);
+        card.setPendingNote(pending);
+        show(source, translated);
+    }
+
     public void setStats(CharSequence s) {
         card.setStats(s);
         requestLayout();
@@ -256,6 +266,18 @@ public final class SubtitleWindow {
             // window gone
         }
         if (editing) placeBar();
+        if (placed != null) placed.accept(b);
+    }
+
+    private java.util.function.Consumer<Box> placed;
+
+    /** Called with the box (display pixels) every time the window is placed, so a companion button can follow. */
+    public void onPlaced(java.util.function.Consumer<Box> l) { placed = l; }
+
+    /** The safe area the window is placed in, or null before the first layout. */
+    public Box safeArea() {
+        ViewportMetrics m = currentMetrics();
+        return SafeBoundsResolver.resolve(m, m.dp(profile.geometry(m.landscape()).marginDp));
     }
 
     /** Where the box is on the display (for keeping screen OCR from reading HanSub's own subtitles). */

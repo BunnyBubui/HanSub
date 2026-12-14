@@ -141,7 +141,7 @@ public class LiveActivity extends Activity {
         seg.onPick(picked);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Glass.dp(this, 44));
         p.topMargin = Glass.dp(this, 6);
-        col.addView(seg, p);
+        col.addView(Ui.scrolling(seg, Glass.dp(this, 44)), p);
         return col;
     }
 
