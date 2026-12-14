@@ -81,7 +81,7 @@ public final class SubtitleSession {
 
     /** Aggregate numbers only; never any text. */
     public static final class Metrics {
-        public int detected, duplicates, revisions, translated, late, failed, skipped, cancelled, retries, evicted, maxDepth, timeouts;
+        public int forks, detected, duplicates, revisions, translated, late, failed, skipped, cancelled, retries, evicted, maxDepth, timeouts;
         final List<Long> waits = new ArrayList<>();
 
         public long waitPercentile(double p) {
@@ -141,17 +141,30 @@ public final class SubtitleSession {
             metrics.duplicates++;
             return null;
         }
+        SubtitleEvent grownFrom = null;
         if (last != null && last == current && !last.status.terminal() && grows(last.normalized, norm) && byId.containsKey(last.id)) {
-            last.source = text.trim();
-            last.normalized = norm;
-            last.revision++;
-            last.lastSeenAt = now;
-            metrics.revisions++;
-            changed(last);
-            live();
-            return last;
+            if (last.status == SubtitleEvent.Status.TRANSLATING && inFlight == last) {
+                // Already being translated: let it finish (its result becomes the faded line above) and translate the
+                // longer text as its own line, instead of throwing the running translation away.
+                last.fragment = true;
+                grownFrom = last;
+                metrics.forks++;
+            } else {
+                last.source = text.trim();
+                last.normalized = norm;
+                last.revision++;
+                last.lastSeenAt = now;
+                metrics.revisions++;
+                changed(last);
+                live();
+                return last;
+            }
         }
         SubtitleEvent e = new SubtitleEvent(++nextId, sessionId, ++sequence, region, now, text.trim(), norm, config);
+        if (grownFrom != null) {
+            e.predecessor = grownFrom;
+            grownFrom.successor = e;
+        }
         events.add(e);
         byId.put(e.id, e);
         lastByRegion[region] = e;
@@ -276,13 +289,25 @@ public final class SubtitleSession {
             e.completedAt = elapsed();
             e.late = e != current;
             metrics.translated++;
-            if (e.late) {
+            if (e.late && !e.fragment) {
                 metrics.late++;
                 unseenLate++;
             }
         }
+        // The longer text says the same thing and more: its shorter versions leave the list.
+        for (SubtitleEvent p = e.predecessor; p != null; p = p.predecessor) {
+            if (p.fragment && p.status.terminal()) {
+                events.remove(p);
+                byId.remove(p.id);
+            }
+        }
+        boolean superseded = e.fragment && e.successor != null && e.successor.status == SubtitleEvent.Status.TRANSLATED;
+        if (superseded) {
+            events.remove(e);
+            byId.remove(e.id);
+        }
         changed(e);
-        if (e == current) live();
+        if (e == current || e.fragment) live();
     }
 
     private void fail(Job job, Throwable error) {

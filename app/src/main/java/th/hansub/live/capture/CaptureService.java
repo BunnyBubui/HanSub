@@ -133,6 +133,7 @@ public final class CaptureService extends Service {
         if(getSharedPreferences("hansub",MODE_PRIVATE).getBoolean("running",false)){
             status="กรุณาหยุดโหมดไมโครโฟนก่อน";stopSelf();return START_NOT_STICKY;
         }
+        startedWall=System.currentTimeMillis();
         try {
             NotificationManager nm=getSystemService(NotificationManager.class);
             if(nm!=null)nm.createNotificationChannel(new NotificationChannel(CHANNEL,"HanSub screen capture",NotificationManager.IMPORTANCE_LOW));
@@ -160,15 +161,65 @@ public final class CaptureService extends Service {
         }catch(RuntimeException e){status="เปิดจับภาพไม่ได้: "+e.getClass().getSimpleName();stopSelf();}
         return START_NOT_STICKY;
     }
+    private long startedWall;
+    private int drainTotal;
+    private boolean alertPending;
+    /** What the notification says right now, from the session; never any subtitle text. */
+    private th.hansub.live.subtitle.AlertText.State alertState(){
+        th.hansub.live.subtitle.AlertText.State st=new th.hansub.live.subtitle.AlertText.State();
+        st.draining=stopping;st.drainTotal=drainTotal;
+        st.loading=active && !translationReady;
+        synchronized(gate){st.noRegion=regions.isEmpty();}
+        if(session!=null){
+            st.waiting=session.remaining();
+            th.hansub.live.subtitle.SubtitleSession.Metrics m=session.metrics();
+            st.late=m.late;st.skipped=m.skipped;st.failed=m.failed;st.translated=m.translated;
+        }
+        return st;
+    }
+    /**
+     * The ongoing notification, also the "live alert" on phones that promote it to the status bar: one clear title,
+     * one line of numbers, a short chip text, the time running, and three actions. Text comes from {@link th.hansub.live.subtitle.AlertText}.
+     */
     private Notification notification(){
-        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,CaptureService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,CaptureActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("HanSub กำลังอ่านซับบนจอ").setContentText("อ่านเฉพาะพื้นที่ที่เลือก")
-            .setContentIntent(open).setOngoing(true)
-            .addAction(R.drawable.ic_notification,"ปรับกรอบ",PendingIntent.getService(this,3,new Intent(this,CaptureService.class).setAction(PLACE),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
-            .addAction(R.drawable.ic_notification,"ปรับซับ",PendingIntent.getService(this,4,new Intent(this,CaptureService.class).setAction(EDIT_SUBTITLE),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
-            .addAction(R.drawable.ic_notification,"หยุด",stop).build();
+        th.hansub.live.subtitle.AlertText.State st=alertState();
+        int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
+        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,CaptureService.class).setAction(STOP),flags);
+        PendingIntent all=PendingIntent.getService(this,5,new Intent(this,CaptureService.class).setAction(STOP_ALL),flags);
+        PendingIntent history=PendingIntent.getActivity(this,6,new Intent(this,th.hansub.live.subtitle.SubtitleHistoryActivity.class),flags);
+        PendingIntent place=PendingIntent.getService(this,3,new Intent(this,CaptureService.class).setAction(PLACE),flags);
+        PendingIntent edit=PendingIntent.getService(this,4,new Intent(this,CaptureService.class).setAction(EDIT_SUBTITLE),flags);
+        Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(th.hansub.live.subtitle.AlertText.title(st)).setContentText(th.hansub.live.subtitle.AlertText.text(st))
+            .setStyle(new Notification.BigTextStyle().bigText(th.hansub.live.subtitle.AlertText.text(st)+"\n"+th.hansub.live.subtitle.AlertText.detail(st)))
+            .setContentIntent(history).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE)
+            .setColor(0xff1f7a68);
+        if(!st.draining)b.setWhen(startedWall>0?startedWall:System.currentTimeMillis()).setShowWhen(true).setUsesChronometer(true);
+        int[] progress=th.hansub.live.subtitle.AlertText.progress(st);
+        if(progress!=null)b.setProgress(progress[0],progress[1],false);
+        if(st.draining){
+            b.addAction(R.drawable.ic_notification,"ประวัติ",history).addAction(R.drawable.ic_notification,"หยุดทั้งหมด",all);
+        }else{
+            b.addAction(R.drawable.ic_notification,"ปรับกรอบ",place).addAction(R.drawable.ic_notification,"ปรับซับ",edit).addAction(R.drawable.ic_notification,"หยุด",stop);
+        }
+        // Android 16 "live updates" (shown as a live alert chip on ColorOS): ignored by older versions.
+        android.os.Bundle extras=new android.os.Bundle();
+        extras.putBoolean("android.requestPromotedOngoing",true);
+        extras.putString("android.shortCriticalText",th.hansub.live.subtitle.AlertText.chip(st));
+        b.addExtras(extras);
+        return b.build();
+    }
+    /** Refreshes the notification at most once a second while numbers change. */
+    private void scheduleAlert(){
+        if(alertPending || closing)return;
+        alertPending=true;
+        main.postDelayed(()->{
+            alertPending=false;
+            if(closing)return;
+            NotificationManager nm=getSystemService(NotificationManager.class);
+            if(nm==null)return;
+            try{nm.notify(ID,notification());}catch(RuntimeException ignored){}
+        },1000);
     }
     private int[] screenSize(){
         WindowManager wm=getSystemService(WindowManager.class);
@@ -347,7 +398,8 @@ public final class CaptureService extends Service {
         if(s==null)return;
         if(translator==null){main.post(()->s.complete(job,null,new IllegalStateException("closed")));return;}
         String input=glossaryLocal && !english ? glossary.apply(job.source) : job.source;
-        translator.translate(input,(thai,error)->main.post(()->{if(!s.closed())s.complete(job,thai,error);}));
+        // Long lines go sentence by sentence, so a caption that grows only translates its new sentence.
+        th.hansub.live.translation.SentenceChain.translate(translator,input,(thai,error)->main.post(()->{if(!s.closed())s.complete(job,thai,error);}));
         th.hansub.live.subtitle.SubtitleEvent e=s.find(job.eventId);
         // The cloud is asked once per line (not per retry), when the person set it up; its answer replaces the local one.
         if(e!=null && remote!=null && endpoint.startsWith("https://") && token!=null && !token.trim().isEmpty() && cloudAsked.add(job.eventId*31+job.revision)){
@@ -400,13 +452,13 @@ public final class CaptureService extends Service {
     }
     private void onEventChanged(th.hansub.live.subtitle.SubtitleEvent e){
         if(e.status().terminal())contextFor.remove(e.id);
-        if(e.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED){
+        if(e.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED && !e.fragment()){
             // Export and saved history get every translated line, late ones included, once (a cloud answer replaces the text).
             th.hansub.live.Transcript.put("o"+e.id,e.source(),e.translated(),SystemClock.elapsedRealtime());
             if(recorded.add(e.id))th.hansub.live.data.History.record(this,"subtitle",e.source(),e.translated());
             if(e.late())renderLive();
-        }
-        if(stopping)main.post(this::refreshDrainNotification);
+        }else if(e.fragment() && e.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED)renderLive();
+        scheduleAlert();
     }
     private void onLive(th.hansub.live.subtitle.SubtitleEvent current){
         main.removeCallbacks(translatingNote);
@@ -447,7 +499,7 @@ public final class CaptureService extends Service {
     // ---- stopping ---------------------------------------------------------------------------------------------
     /** Stops capture and OCR now; keeps the translator until the waiting lines are done (at most 45 s). */
     private void beginDrain(){
-        stopping=true;finishing=true;stopAt=SystemClock.elapsedRealtime();
+        stopping=true;finishing=true;stopAt=SystemClock.elapsedRealtime();drainTotal=session==null?0:session.remaining();
         session.stopCapture();
         releaseCapture();
         active=false;
@@ -463,17 +515,7 @@ public final class CaptureService extends Service {
     }
     private void refreshDrainNotification(){
         if(!stopping || session==null)return;
-        NotificationManager nm=getSystemService(NotificationManager.class);
-        if(nm==null)return;
-        PendingIntent all=PendingIntent.getService(this,5,new Intent(this,CaptureService.class).setAction(STOP_ALL),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        PendingIntent hist=PendingIntent.getActivity(this,6,new Intent(this,th.hansub.live.subtitle.SubtitleHistoryActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        try{
-            nm.notify(ID,new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("หยุดจับภาพแล้ว").setContentText("กำลังแปลรายการที่เหลือ "+session.remaining()+" บรรทัด")
-                .setContentIntent(hist).setOngoing(true).setOnlyAlertOnce(true)
-                .addAction(R.drawable.ic_notification,"ประวัติ",hist)
-                .addAction(R.drawable.ic_notification,"หยุดทั้งหมด",all).build());
-        }catch(RuntimeException ignored){}
+        scheduleAlert();
     }
     /** A new capture starts while the last one was still finishing: cancel the leftovers and start clean. */
     private void abandonDrain(){

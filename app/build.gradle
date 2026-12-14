@@ -12,7 +12,7 @@ android {
         // Same scheme as the preview-ui channel (PR #2, last published 1049): CI numbers every build,
         // so each APK installs over the previous preview. Local builds get 1000 and never replace a CI build.
         versionCode 1000 + (System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger()
-        versionName (project.findProperty('hansubVersionName') ?: '0.12.1-r1')
+        versionName (project.findProperty('hansubVersionName') ?: '0.13.0-r1')
         // The speech engine ships native code; phones from the last ten years are all ARM.
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
         // The local translator (llama.cpp) is built for 64-bit ARM only.
