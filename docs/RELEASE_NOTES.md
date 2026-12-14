@@ -1,5 +1,13 @@
 # HanSub Release Notes
 
+## 0.13.0-r1: live alert, longer captions, box that fits its text
+
+- Notification and live alert: new wording (title, one line of numbers, detail when expanded), time running, and a short chip text for the status bar on Android 16 phones that promote ongoing notifications (needs the normal permission POST_PROMOTED_NOTIFICATIONS, no prompt). Shows queue, late lines, skipped lines and progress while finishing. Never contains subtitle text. Tapping it opens the history page. Design: canvas "HanSub UI redesign", board "การแจ้งเตือนและ live alert".
+- A caption that grows while it is being translated is no longer thrown away: the running translation finishes and appears as the faded line above, and the longer text is translated next as its own line. The shorter version disappears from history once the longer one is translated.
+- Long lines are translated sentence by sentence, so a caption that keeps growing only sends its new sentence to the translator.
+- The black box hugs its text: as wide as the longest line needs, never wider than the saved width. Editing the box still uses the saved width. Boxes with a fixed height keep their size.
+- Not tested on a device. Whether the live alert chip shows on ColorOS 16 is unknown.
+
 ## 0.12.1-r1: fixes from device screenshots
 
 - Screen subtitles: the floating clock button is gone unless the history panel mode is chosen; the previous translated line now shows by default above the current one, in a faded colour and medium size (Studio, History tab, can switch it back to latest only).
