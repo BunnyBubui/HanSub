@@ -34,6 +34,8 @@ import th.hansub.live.tracking.Box;
 public final class StudioPreview extends FrameLayout {
     public interface Moved { void moved(OverlayGeometry g, boolean landscape); }
 
+    private static final String[] DEMO_ZH = {"今天的天气真好", "这是我最后一次机会", "我们明天一早出发"};
+    private static final String[] DEMO_TH = {"วันนี้อากาศดีจริงๆ", "นี่คือโอกาสครั้งสุดท้ายของฉัน", "พรุ่งนี้เช้าตรู่เราจะออกเดินทาง"};
     private final Screen screen;
     private final SubtitleCard card;
     private final TranslationPainter painter;
@@ -172,6 +174,12 @@ public final class StudioPreview extends FrameLayout {
     private final class Screen extends FrameLayout {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private SubtitleCard panelCard;
+        private final RectF rect = new RectF();
+        private final java.util.List<Box> taken = new java.util.ArrayList<>();
+        private LinearGradient shade;
+        private int shaderW, shaderH;
+        private Box blocksFor;
+        private Box[] blocks;
         private final TextPaint demo = new TextPaint(Paint.ANTI_ALIAS_FLAG), label = new TextPaint(Paint.ANTI_ALIAS_FLAG);
 
         Screen(Context c) {
@@ -190,7 +198,12 @@ public final class StudioPreview extends FrameLayout {
         @Override protected void onDraw(Canvas c) {
             float d = getResources().getDisplayMetrics().density;
             int w = getWidth(), h = getHeight();
-            paint.setShader(new LinearGradient(0, 0, w, h, 0xff23343a, 0xff0e1214, Shader.TileMode.CLAMP));
+            if (shaderW != w || shaderH != h) {
+                shaderW = w;
+                shaderH = h;
+                shade = new LinearGradient(0, 0, w, h, 0xff23343a, 0xff0e1214, Shader.TileMode.CLAMP);
+            }
+            paint.setShader(shade);
             c.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
             // A drawn "video" with Chinese text to translate.
@@ -199,16 +212,19 @@ public final class StudioPreview extends FrameLayout {
             ViewportMetrics m = metrics();
             Box area = SafeBoundsResolver.resolve(m, m.dp(8));
             if (area == null) return;
-            Box[] blocks = {new Box(area.left + m.dp(16), area.top + m.dp(40), area.left + m.dp(260), area.top + m.dp(74)),
+            if (!area.equals(blocksFor)) {
+                blocksFor = area;
+                blocks = new Box[]{new Box(area.left + m.dp(16), area.top + m.dp(40), area.left + m.dp(260), area.top + m.dp(74)),
                     new Box(area.right - m.dp(240), area.top + area.height() / 3, area.right - m.dp(4), area.top + area.height() / 3 + m.dp(34)),
                     new Box(area.left + m.dp(30), area.top + area.height() / 2, area.left + m.dp(300), area.top + area.height() / 2 + m.dp(34))};
-            String[] zh = {"今天的天气真好", "这是我最后一次机会", "我们明天一早出发"};
-            String[] th = {"วันนี้อากาศดีจริงๆ", "นี่คือโอกาสครั้งสุดท้ายของฉัน", "พรุ่งนี้เช้าตรู่เราจะออกเดินทาง"};
+            }
+            String[] zh = DEMO_ZH, th = DEMO_TH;
             for (int i = 0; i < blocks.length; i++) c.drawText(zh[i], blocks[i].left, blocks[i].bottom - m.dp(8), demo);
             if (profile != null && profile.target == OverlayTarget.SCREEN_OCR) drawOcr(c, blocks, th, area, m);
             if (profile != null && profile.target == OverlayTarget.CONTROLS && box != null) {
                 paint.setColor(Glass.PANEL);
-                c.drawRoundRect(new RectF(box.left, box.top, box.right, box.bottom), box.height() / 2f, box.height() / 2f, paint);
+                rect.set(box.left, box.top, box.right, box.bottom);
+                c.drawRoundRect(rect, box.height() / 2f, box.height() / 2f, paint);
                 label.setColor(Glass.TEXT);
                 label.setTextSize(14 * d);
                 c.drawText("HanSub  จีน เป็น ไทย", box.left + 20 * d, box.centerY() + 5 * d, label);
@@ -217,14 +233,16 @@ public final class StudioPreview extends FrameLayout {
                 float gw = profile.style.num(StyleKeys.GLOW_WIDTH) * d;
                 glow.setStrokeWidth(gw);
                 glow.setColor(Glass.ACCENT);
-                c.drawRoundRect(new RectF(gw / 2, gw / 2, w - gw / 2, h - gw / 2), 22 * d, 22 * d, glow);
+                rect.set(gw / 2, gw / 2, w - gw / 2, h - gw / 2);
+                c.drawRoundRect(rect, 22 * d, 22 * d, glow);
             }
             // Honest label: this is a drawing, not live OCR.
             label.setColor(0xccffffff);
             label.setTextSize(13 * d);
             paint.setColor(0x99000000);
             float lw = label.measureText("ตัวอย่าง") + 16 * d;
-            c.drawRoundRect(new RectF(area.right - lw, area.top, area.right, area.top + 24 * d), 12 * d, 12 * d, paint);
+            rect.set(area.right - lw, area.top, area.right, area.top + 24 * d);
+            c.drawRoundRect(rect, 12 * d, 12 * d, paint);
             c.drawText("ตัวอย่าง", area.right - lw + 8 * d, area.top + 17 * d, label);
         }
 
@@ -243,7 +261,7 @@ public final class StudioPreview extends FrameLayout {
                 c.restore();
                 return;
             }
-            java.util.List<Box> taken = new java.util.ArrayList<>();
+            taken.clear();
             for (int i = 0; i < blocks.length; i++) {
                 TranslationPainter.Laid laid = painter.layout(blocks[i], th[i], null, area);
                 if (place == StyleKeys.PLACE_CALLOUT) {

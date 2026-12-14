@@ -57,7 +57,8 @@ public final class SubtitleWindow {
     private OverlayProfile profile;
     private ViewportMetrics metrics;
     private Box box, safe, editStart;
-    private boolean open, editing, layoutPosted, landscape;
+    private boolean open, editing, layoutPosted, landscape, gesture;
+    private OverlayProfile editProfile;
     private final ArrayDeque<Box> undo = new ArrayDeque<>();
     private final Runnable layoutNow = () -> {
         layoutPosted = false;
@@ -215,6 +216,8 @@ public final class SubtitleWindow {
 
     private void doLayout() {
         if (!open) return;
+        // A settle animation owns the box until it ends; it asks for a layout then.
+        if (settle != null && settle.isRunning()) return;
         ViewportMetrics m = currentMetrics();
         landscape = m.landscape();
         OverlayGeometry g = profile.geometry(landscape);
@@ -226,6 +229,11 @@ public final class SubtitleWindow {
         Box next;
         if (editing && box != null) {
             next = OverlayLayoutResolver.clamp(box, minW(), minH(), safe);
+        } else if (gesture && box != null) {
+            // Under the finger: keep the place, only follow the new text height.
+            card.setMaxHeight(safe.height());
+            int content = Math.min(card.measureFor(box.width()), safe.height());
+            next = OverlayLayoutResolver.clamp(new Box(box.left, box.top, box.right, box.top + content), minW(), minH(), safe);
         } else {
             int w = profile.style.flag(StyleKeys.MINIMIZED) ? dp(56) : Math.max(minW(), Math.round(g.width * safe.width()));
             card.setMaxHeight(g.autoHeight() ? Math.max(minH(), safe.height()) : Math.max(minH(), Math.round(g.height * safe.height())));
@@ -276,6 +284,7 @@ public final class SubtitleWindow {
                         downX = e.getRawX();
                         downY = e.getRawY();
                         start = box;
+                        gesture = true;
                         dragging = pinching = longPressed = false;
                         handle = editing ? hit(e.getX(), e.getY()) : -1;
                         card.setActiveHandle(handle);
@@ -312,6 +321,7 @@ public final class SubtitleWindow {
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
                         main.removeCallbacks(longPress);
+                        gesture = false;
                         card.setActiveHandle(-1);
                         if (!editing) card.animate().scaleX(1f).scaleY(1f).setDuration(MotionSpec.STATE).setInterpolator(th.hansub.live.Motion.SPRING).start();
                         if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
@@ -322,6 +332,12 @@ public final class SubtitleWindow {
                             Box end = profile.geometry(landscape).snap ? OverlayLayoutResolver.snap(box, safe, dp(16)) : box;
                             animateTo(end);
                             if (!editing) commit(end);
+                        } else if (!longPressed && !editing && profile.style.flag(StyleKeys.MINIMIZED)) {
+                            // Tapping the small pill brings the subtitles back.
+                            profile = profile.withStyle(profile.style.with(StyleKeys.MINIMIZED, false));
+                            OverlayProfiles.save(context, profile);
+                            applyStyle();
+                            requestLayout();
                         } else if (!longPressed && !editing && card.overflowing()) {
                             card.toggleExpanded();
                             requestLayout();
@@ -392,6 +408,11 @@ public final class SubtitleWindow {
             if (a.getAnimatedFraction() >= 1f) k = 1f;
             apply(new Box(lerp(from.left, to.left, k), lerp(from.top, to.top, k), lerp(from.right, to.right, k), lerp(from.bottom, to.bottom, k)));
         });
+        settle.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (!editing) requestLayout();
+            }
+        });
         settle.start();
     }
 
@@ -420,6 +441,7 @@ public final class SubtitleWindow {
         if (!open || editing) return;
         editing = true;
         editStart = box;
+        editProfile = profile;
         undo.clear();
         main.removeCallbacks(holdHide);
         setHidden(false);
@@ -432,8 +454,16 @@ public final class SubtitleWindow {
 
     private void endEdit(boolean save) {
         if (!editing) return;
-        if (save && box != null) commit(box);
-        else if (editStart != null) apply(editStart);
+        if (settle != null) settle.cancel();
+        if (save && box != null) {
+            commit(box);
+        } else if (editProfile != null) {
+            // Cancel puts back everything changed while editing: place, size and text size.
+            profile = editProfile;
+            OverlayProfiles.save(context, profile);
+            applyStyle();
+            if (editStart != null) apply(editStart);
+        }
         editing = false;
         card.setEditing(false);
         closeBar();

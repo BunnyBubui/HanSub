@@ -321,7 +321,7 @@ public final class FloatingControls {
             if (expanded) {
                 more.setVisibility(View.VISIBLE);
                 // The row grows out of the handle that was tapped.
-                if (!th.hansub.live.Motion.reduced(context)) {
+                if (springy()) {
                     more.setPivotX(0f);
                     more.setPivotY(0f);
                     more.setAlpha(0f);
@@ -395,12 +395,18 @@ public final class FloatingControls {
         });
     }
 
+    /** Spring and morph for the bar: off with motion Off, or when the person turned "floating bar spring" off. */
+    private boolean springy() {
+        return !th.hansub.live.Motion.spec(context).off()
+                && context.getSharedPreferences("hansub", Context.MODE_PRIVATE).getBoolean(th.hansub.live.studio.OverlayProfiles.MOTION_BUBBLES, true);
+    }
+
     /** Moves the bar to (x, y) with a short spring (or at once when motion is off). */
     private void glideTo(int x, int y) {
         if (settle != null) settle.cancel();
         th.hansub.live.motion.MotionSpec spec = th.hansub.live.Motion.spec(context);
         int fx = params.x, fy = params.y;
-        if (spec.off() || (fx == x && fy == y)) {
+        if (!springy() || (fx == x && fy == y)) {
             params.x = x;
             params.y = y;
             try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
