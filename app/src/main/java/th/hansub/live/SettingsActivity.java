@@ -94,21 +94,29 @@ public class SettingsActivity extends Activity {
                     prefs().edit().putInt("overlay_view", i).apply();
                     screen.notice.show("มีผลเมื่อเริ่มแปลครั้งถัดไป หรือกดปุ่มรูปตาบนแถบลอย");
                 });
-        Ui.Group look2 = screen.group();
-        segmentRow(look2, "ความทึบกล่องคำแปล", new String[]{"70%", "85%", "100%"}, new int[]{70, 85, 100}, "overlay_opacity", 92);
-        segmentRow(look2, "ขนาดตัวอักษร", new String[]{"เล็ก", "กลาง", "ใหญ่"}, new int[]{85, 100, 120}, "overlay_text", 100);
-        look2.toggle("เส้นขอบหน้าจอระหว่างแปล", "บอกว่ากำลังแปลอยู่ จางลงเมื่อพัก ปิดได้",
-                prefs().getBoolean("edge_glow", true), on -> saved("edge_glow", on));
-        screen.footnote("ถ้าปิดภาพเคลื่อนไหวในตั้งค่าของเครื่อง เส้นขอบและคำแปลจะขึ้นทันทีโดยไม่เคลื่อนไหว");
+        Ui.Group studio = screen.group();
+        studio.row(IconView.SLIDERS, "ปรับแต่งการแสดงผล", "ตำแหน่ง ขนาด สี ตัวอักษร พรีเซ็ต ของคำแปลบนจอ ซับ และแถบลอย").chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, OverlayStudioActivity.class)));
+        screen.footnote("ทุกกล่องอยู่ในพื้นที่ปลอดภัยของจอเสมอ ไม่ทับแถบระบบหรือรอยบาก ทั้งแนวตั้งและแนวนอน");
 
-        screen.section("ซับลอย");
-        Ui.Group subs = screen.group();
-        segmentRow(subs, "ขนาดตัวอักษร", new String[]{"เล็ก", "กลาง", "ใหญ่"}, new int[]{85, 100, 120}, "sub_text", 100);
-        segmentRow(subs, "ความทึบพื้นหลัง", new String[]{"60%", "80%", "95%"}, new int[]{60, 80, 95}, "sub_opacity", 88);
-        segmentRow(subs, "จำนวนบรรทัดคำแปล", new String[]{"2", "3", "4"}, new int[]{2, 3, 4}, "sub_lines", 3);
-        subs.toggle("แสดงต้นฉบับในซับเสียง", "ซับจากจอแสดงเฉพาะไทยเสมอ เพื่อไม่ให้อ่านซับของตัวเองซ้ำ",
-                prefs().getBoolean("sub_bilingual", true), on -> saved("sub_bilingual", on));
-        screen.footnote("ซับยาวจะย่อตัวอักษรก่อน ถ้ายังไม่พอจะเพิ่มบรรทัด ไม่ตัดข้อความทิ้ง ลากซับขึ้นลงเพื่อย้ายตำแหน่ง");
+        screen.section("การเคลื่อนไหว");
+        Ui.Group motion = screen.group();
+        String level = prefs().getString(th.hansub.live.studio.OverlayProfiles.MOTION_LEVEL, "SIGNATURE");
+        android.widget.LinearLayout motionRow = new android.widget.LinearLayout(this);
+        motionRow.setOrientation(android.widget.LinearLayout.VERTICAL);
+        motionRow.setPadding(Glass.dp(this, 16), Glass.dp(this, 12), Glass.dp(this, 16), Glass.dp(this, 14));
+        motionRow.addView(Glass.text(this, "ระดับการเคลื่อนไหว", 16, Glass.TEXT, false));
+        Ui.Segmented motionSeg = new Ui.Segmented(this, new String[]{"ปิด", "เบา", "เต็ม"},
+                "OFF".equals(level) ? 0 : "SUBTLE".equals(level) ? 1 : 2);
+        motionSeg.onPick(i -> prefs().edit().putString(th.hansub.live.studio.OverlayProfiles.MOTION_LEVEL,
+                i == 0 ? "OFF" : i == 1 ? "SUBTLE" : "SIGNATURE").apply());
+        android.widget.LinearLayout.LayoutParams mp = new android.widget.LinearLayout.LayoutParams(-1, Glass.dp(this, 44));
+        mp.topMargin = Glass.dp(this, 10);
+        motionRow.addView(motionSeg, mp);
+        motion.add(motionRow);
+        motion.row(IconView.PLAY, "ดูบทแนะนำอีกครั้ง", null).chevron()
+                .onTap(v -> Ui.push(this, new Intent(this, OnboardingActivity.class).putExtra(OnboardingActivity.EXTRA_REPLAY, true)));
+        screen.footnote("ถ้าปิดภาพเคลื่อนไหวในตั้งค่าของเครื่อง ทุกอย่างจะเปลี่ยนทันทีโดยไม่เคลื่อนไหว");
 
         // Sound
         screen.section("แหล่งเสียง");
@@ -197,25 +205,6 @@ public class SettingsActivity extends Activity {
         }
         screen.footnote("Powered by Google Translate");
         screen.footnote("แปลในเครื่องด้วย Google ML Kit โมเดลถอดเสียง sherpa-onnx และ Hy-MT2 รายละเอียดสัญญาอนุญาตอยู่ในเอกสาร THIRD_PARTY_NOTICES ของโปรเจกต์");
-    }
-
-    /** A titled segmented control stored as an int preference; picks the nearest option for older values. */
-    private void segmentRow(Ui.Group g, String title, String[] labels, int[] values, String key, int fallback) {
-        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
-        row.setOrientation(android.widget.LinearLayout.VERTICAL);
-        row.setPadding(Glass.dp(this, 16), Glass.dp(this, 12), Glass.dp(this, 16), Glass.dp(this, 14));
-        row.addView(Glass.text(this, title, 16, Glass.TEXT, false));
-        int current = prefs().getInt(key, fallback), at = 0;
-        for (int i = 1; i < values.length; i++) if (Math.abs(values[i] - current) < Math.abs(values[at] - current)) at = i;
-        Ui.Segmented seg = new Ui.Segmented(this, labels, at);
-        seg.onPick(i -> {
-            prefs().edit().putInt(key, values[i]).apply();
-            screen.notice.show("มีผลเมื่อเริ่มแปลครั้งถัดไป");
-        });
-        android.widget.LinearLayout.LayoutParams sp = new android.widget.LinearLayout.LayoutParams(-1, Glass.dp(this, 44));
-        sp.topMargin = Glass.dp(this, 10);
-        row.addView(seg, sp);
-        g.add(row);
     }
 
     private void saved(String key, boolean on) {

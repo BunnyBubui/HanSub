@@ -37,6 +37,9 @@ HanSub อ่านข้อความและซับบนหน้าจ�
 ระหว่างแปลหน้าจอ มีแถบลอย: พักหรือแปลต่อ, ปุ่มตา (คำแปล / สองภาษา / ต้นฉบับ), ปุ่ม X หยุด แตะโลโก้เพื่อเปลี่ยนโหมด ภาษา อ่านใหม่ หรือย่อเหลือปุ่มเดียว ลากแถบย้ายได้
 แอปที่ห้ามจับภาพ (เช่นแอปธนาคาร วิดีโอที่มี DRM) จะขึ้นว่าห้ามจับภาพ HanSub ไม่พยายามข้าม
 
+**ปรับแต่งการแสดงผล** (หน้าแรก, ตั้งค่า หรือแถบลอย → ปรับแต่ง): ตำแหน่ง ขนาด ตัวอักษร สี พื้นหลัง พรีเซ็ต ของคำแปลบนจอ ซับจากจอ ซับจากเสียง แถบลอย และเส้นขอบจอ แยกแนวตั้ง/แนวนอน กดค้างที่ซับเพื่อแก้บนจอจริง ทุกกล่องอยู่ในพื้นที่ปลอดภัยของจอเสมอ ดู [docs/OVERLAY_STUDIO.md](docs/OVERLAY_STUDIO.md)
+**การเคลื่อนไหว**: ตั้งค่า → การเคลื่อนไหว เลือก ปิด / เบา / เต็ม ดูบทแนะนำอีกครั้งได้จากที่เดียวกัน
+
 **คำศัพท์และชื่อเฉพาะ** (หน้าแรกหรือหน้าตั้งค่า) ใช้กับทุกโหมด เช่น `师父=อาจารย์`
 **ประวัติ** ปิดเป็นค่าเริ่มต้น เปิดได้ในหน้าประวัติ
 
@@ -47,6 +50,7 @@ HanSub อ่านข้อความและซับบนหน้าจ�
 - [ตาราง feature regression](docs/FEATURE_REGRESSION.md)
 - [รายงานการทดสอบ](docs/TEST_REPORT.md)
 - [Benchmark](docs/BENCHMARK.md)
+- [Overlay Studio และ geometry](docs/OVERLAY_STUDIO.md), [Motion design](docs/MOTION_DESIGN.md), [Design reference audit](docs/DESIGN_REFERENCE_AUDIT.md), [UI regression report](docs/UI_REGRESSION_REPORT.md)
 - [Release notes](docs/RELEASE_NOTES.md)
 - [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
 - [โมเดลและโหมดแปล](docs/MODELS.md), [เซิร์ฟเวอร์คลาวด์ (ไม่บังคับ)](backend/README.md)

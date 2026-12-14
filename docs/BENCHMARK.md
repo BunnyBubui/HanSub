@@ -1,4 +1,4 @@
-# HanSub Benchmark (0.9.0)
+# HanSub Benchmark (0.10.0)
 
 ## สรุปตรงๆ
 
@@ -72,6 +72,22 @@ java -cp /tmp/b CoreMicroBench
 ```
 
 บนมือถือ ARM ช้ากว่านี้หลายเท่า แต่ยังห่างจากงบ 250 ms ต่อเฟรมของโหมดเลื่อนอ่านมาก งานหนักจริงคือ OCR (ML Kit) และการคัดลอกภาพเป็น Bitmap ซึ่งต้องวัดบนเครื่อง
+
+## 5.1 Geometry และ motion (0.10.0, วัดจริงบน JVM)
+
+รันวันที่ 14 ธันวาคม 2026 เครื่องเดียวกับข้อ 5 (Linux x86-64, 2 cores, OpenJDK 21.0.13) warm-up 200 รอบ แต่ละรอบวัด 1000 ครั้ง วัด 500 รอบ รัน 3 ครั้ง **ไม่ใช่ตัวเลขของมือถือ**
+
+| งาน (ต่อ 1 ครั้ง) | p50 | p95 | หมายเหตุ |
+|---|---|---|---|
+| `OverlayLayoutResolver.callout` เลือกตำแหน่งกล่องเมื่อมี 20 กล่องอื่น | 0.44–0.77 µs | 0.77–1.21 µs | ทำครั้งเดียวต่อคำแปลที่เปลี่ยน ไม่ใช่ทุกเฟรม |
+| `BubbleChoreography.at` ทั้ง 4 ฟอง (1 เฟรมของหน้าแนะนำ) | 0.29–0.37 µs | 0.40 µs | งบเฟรม 16.67 ms (60 Hz) / 8.33 ms (120 Hz) |
+| `OverlayLayoutResolver.place` | วัดไม่ได้ (< 1 ns) | | JIT ยกการคำนวณที่ input คงที่ออกจากลูป ตัวเลขนี้ไม่น่าเชื่อถือ สรุปได้เพียงว่าเป็นเลขคณิตไม่กี่บรรทัด |
+
+ตัวเลข frame timing, jank, CPU/PSS/ความร้อน ของ onboarding และการลากบนเครื่องจริง: **NOT TESTED** (ไม่มีอุปกรณ์) วิธีวัดบน Reno 15: เปิด Developer options → Profile HWUI rendering → On screen as bars แล้วปัดหน้าแนะนำไปกลับ 20 ครั้ง หรือ `adb shell dumpsys gfxinfo th.hansub.live` ก่อน/หลัง ดู Janky frames และ 50th/95th percentile
+
+รันซ้ำ: คอมไพล์ `geometry/*.java`, `motion/*.java`, `tracking/Box.java` กับ `tools/GeoMicroBench.java` แล้ว `java GeoMicroBench`
+
+ความหน่วงแปลไม่เปลี่ยนจาก 0.9.0 โดยการออกแบบ: งานนี้ไม่แตะ OCR, router หรือ cache เปลี่ยนเฉพาะการวางกล่องและการวาด
 
 ## 6. ค่าเริ่มต้นสำหรับปรับจูน (ไม่ใช่การรับรองประสิทธิภาพ)
 

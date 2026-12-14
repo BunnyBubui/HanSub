@@ -233,9 +233,10 @@ public final class LiveScreenService extends Service implements FloatingControls
                 stopSelf();
                 return START_NOT_STICKY;
             }
-            applyStyle();
-            controls = new FloatingControls(this, this);
+            controls = new FloatingControls(this, this, overlay);
             controls.open();
+            applyStyle();
+            th.hansub.live.studio.OverlayProfiles.prefs(this).registerOnSharedPreferenceChangeListener(studioListener);
             thread = new HandlerThread("HanSubLiveScreen");
             thread.start();
             worker = new Handler(thread.getLooper());
@@ -290,13 +291,20 @@ public final class LiveScreenService extends Service implements FloatingControls
         }
     }
 
+    /** Takes the Overlay Studio profiles (screen translations and edge effect); called again whenever they change. */
     private void applyStyle() {
-        SharedPreferences p = prefs();
-        float opacity = p.getInt("overlay_opacity", 92) / 100f;
-        float size = p.getInt("overlay_text", 100) / 100f;
-        overlay.setStyle(opacity, size, p.getBoolean("edge_glow", true));
-        overlay.setView(p.getInt("overlay_view", InlineOverlay.VIEW_TRANSLATED));
+        if (overlay == null) return;
+        th.hansub.live.studio.OverlayProfile screen = th.hansub.live.studio.OverlayProfiles.load(this, th.hansub.live.studio.OverlayTarget.SCREEN_OCR);
+        th.hansub.live.studio.OverlayProfile edge = th.hansub.live.studio.OverlayProfiles.load(this, th.hansub.live.studio.OverlayTarget.EDGE);
+        overlay.setProfiles(screen, edge);
+        int fromStudio = screen.style.choice(th.hansub.live.studio.StyleKeys.DISPLAY) == th.hansub.live.studio.StyleKeys.DISPLAY_BOTH
+                ? InlineOverlay.VIEW_BILINGUAL : InlineOverlay.VIEW_TRANSLATED;
+        overlay.setView(prefs().getInt("overlay_view", fromStudio));
+        if (controls != null) controls.setProfile(th.hansub.live.studio.OverlayProfiles.load(this, th.hansub.live.studio.OverlayTarget.CONTROLS));
+        updateExclusion();
     }
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener studioListener = (p, key) -> main.post(this::applyStyle);
 
     private void setupTranslation() {
         boolean wifiOnly = prefs().getBoolean("wifi_only", false);
@@ -579,7 +587,7 @@ public final class LiveScreenService extends Service implements FloatingControls
             boolean stale = full;
             if (!stale) for (Box d : dirty) if (d.inset(4).intersects(r.box)) { stale = true; break; }
             if (stale && (overlay.has(r.id) || translations.containsKey(r.id))) {
-                overlay.remove(r.id);
+                overlay.removeNow(r.id);
                 translations.remove(r.id);
                 unverified.add(r.id);
                 hid = true;
@@ -635,7 +643,7 @@ public final class LiveScreenService extends Service implements FloatingControls
             }
         }
         for (Long id : u.removed) {
-            overlay.remove(id);
+            overlay.removeNow(id);
             translations.remove(id);
             firstSeen.remove(id);
         }
@@ -819,6 +827,18 @@ public final class LiveScreenService extends Service implements FloatingControls
 
     @Override public void stop() { stopSelf(); }
 
+    @Override public void customize() {
+        // The overlay is visible, so Android lets this service open the Studio over the app being translated.
+        try {
+            startActivity(new Intent(this, th.hansub.live.OverlayStudioActivity.class)
+                    .putExtra(th.hansub.live.OverlayStudioActivity.EXTRA_TARGET, th.hansub.live.studio.OverlayTarget.SCREEN_OCR.name())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            note = "เปิดหน้าปรับแต่งไม่ได้ เปิดจากแอป HanSub แทน";
+            refreshUi();
+        }
+    }
+
     @Override public void mode(LiveMode m) {
         if (m == mode && !(m == LiveMode.REGION)) return;
         mode = m;
@@ -959,6 +979,7 @@ public final class LiveScreenService extends Service implements FloatingControls
     @Override public void onDestroy() {
         closing = true;
         if (machine.state() != SessionState.IDLE) machine.move(SessionState.STOPPING);
+        th.hansub.live.studio.OverlayProfiles.prefs(this).unregisterOnSharedPreferenceChangeListener(studioListener);
         try {
             unregisterReceiver(screenReceiver);
         } catch (RuntimeException ignored) {

@@ -20,17 +20,33 @@ import java.util.WeakHashMap;
  * a "liquid" morph that grows a sheet out of the spot that was tapped, and the soft rise used when a page opens.
  * Everything stops when the phone has animations turned off.
  */
-final class Motion {
+public final class Motion {
     private Motion() {}
 
-    static final PathInterpolator EASE = new PathInterpolator(0.32f, 0.72f, 0f, 1f);
-    static final PathInterpolator SPRING = new PathInterpolator(0.34f, 1.56f, 0.64f, 1f);
-    static final PathInterpolator POP = new PathInterpolator(0.2f, 0.9f, 0.25f, 1.15f);
-    static final PathInterpolator SOFT = new PathInterpolator(0.16f, 1f, 0.3f, 1f);
+    public static final PathInterpolator EASE = new PathInterpolator(0.32f, 0.72f, 0f, 1f);
+    public static final PathInterpolator SPRING = new PathInterpolator(0.34f, 1.56f, 0.64f, 1f);
+    public static final PathInterpolator POP = new PathInterpolator(0.2f, 0.9f, 0.25f, 1.15f);
+    public static final PathInterpolator SOFT = new PathInterpolator(0.16f, 1f, 0.3f, 1f);
 
-    /** True when the person turned animations off (Developer options or battery saver), so nothing should move. */
-    static boolean reduced(Context c) {
-        return !ValueAnimator.areAnimatorsEnabled();
+    /**
+     * The motion level that applies now: the person's choice (Off, Subtle, Signature; Signature by default), and Off
+     * whenever the system has animations turned off (Developer options, battery saver, accessibility "remove animations").
+     */
+    public static th.hansub.live.motion.MotionSpec spec(Context c) {
+        String chosen = c.getSharedPreferences("hansub", Context.MODE_PRIVATE)
+                .getString(th.hansub.live.studio.OverlayProfiles.MOTION_LEVEL, "SIGNATURE");
+        return new th.hansub.live.motion.MotionSpec(th.hansub.live.motion.MotionSpec.effective(
+                th.hansub.live.motion.MotionSpec.parse(chosen), ValueAnimator.areAnimatorsEnabled()));
+    }
+
+    /** True when nothing should move: motion set to Off, or animations off in the system. */
+    public static boolean reduced(Context c) {
+        return spec(c).off();
+    }
+
+    /** Soft haptic tap for views outside this package. */
+    public static void tickView(View v) {
+        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
     }
 
     /** Soft haptic tap. The system's own touch-feedback setting still decides whether it is felt. */
@@ -69,7 +85,7 @@ final class Motion {
      * Only scale changes, drawn by the render thread, so it stays smooth while a page scrolls.
      * Never consumes the touch, so clicks and scrolling keep working.
      */
-    static void touchable(View view) {
+    public static void touchable(View view) {
         final float slop = 10 * view.getResources().getDisplayMetrics().density;
         final float[] state = new float[3];
         view.setOnTouchListener((v, e) -> {
@@ -80,7 +96,11 @@ final class Motion {
                     state[0] = e.getRawX();
                     state[1] = e.getRawY();
                     state[2] = 1f;
-                    if (!reduced) v.animate().scaleX(0.96f).scaleY(0.96f).setInterpolator(EASE).setDuration(120).start();
+                    if (!reduced) {
+                        // Spec: press scale 0.97 to 0.99 (Signature 0.97, Subtle 0.985).
+                        float k = spec(v.getContext()).press();
+                        v.animate().scaleX(k).scaleY(k).setInterpolator(EASE).setDuration(th.hansub.live.motion.MotionSpec.MICRO).start();
+                    }
                     break;
                 case MotionEvent.ACTION_MOVE:
                     if (state[2] == 1f && Math.hypot(e.getRawX() - state[0], e.getRawY() - state[1]) > slop) release(v, state);
@@ -113,7 +133,7 @@ final class Motion {
      * Press feedback for a list row, like a table cell on iOS: a grey wash appears under the finger after a short
      * moment (so it does not flash while the list scrolls) and fades out when the finger lifts.
      */
-    static void highlight(View view, int color) {
+    public static void highlight(View view, int color) {
         final android.graphics.drawable.ColorDrawable wash = new android.graphics.drawable.ColorDrawable(color);
         wash.setAlpha(0);
         view.setForeground(wash);
@@ -177,20 +197,21 @@ final class Motion {
     }
 
     /** Entrance of one block: it fades in while it rises into place, on the soft curve Apple uses for content. */
-    static void rise(View v, long delay, float dist, long ms) {
+    public static void rise(View v, long delay, float dist, long ms) {
         if (reduced(v.getContext())) {
             v.setAlpha(1f);
             v.setTranslationY(0f);
             return;
         }
+        th.hansub.live.motion.MotionSpec spec = spec(v.getContext());
         v.setAlpha(0f);
-        v.setTranslationY(dist);
+        v.setTranslationY(dist * spec.amplitude());
         v.animate().alpha(1f).translationY(0f).setStartDelay(Math.min(delay, 260L))
-                .setDuration(ms).setInterpolator(SOFT).withLayer().start();
+                .setDuration(spec.duration((int) ms)).setInterpolator(SOFT).withLayer().start();
     }
 
     /** A small spring when a label or button changes state. */
-    static void pop(View v) {
+    public static void pop(View v) {
         if (reduced(v.getContext())) return;
         v.setScaleX(0.88f);
         v.setScaleY(0.88f);
@@ -198,7 +219,7 @@ final class Motion {
     }
 
     /** Shows a card or sheet: it fades in and slides up a little. The pivot is kept for the scale. */
-    static void show(View v, float pivotX, float pivotY, boolean sheet, Runnable end) {
+    public static void show(View v, float pivotX, float pivotY, boolean sheet, Runnable end) {
         v.animate().cancel();
         v.setVisibility(View.VISIBLE);
         if (reduced(v.getContext())) {
@@ -222,7 +243,7 @@ final class Motion {
     }
 
     /** The reverse of {@link #show}: it fades out while it slides down, then is hidden. */
-    static void hide(View v, float pivotX, float pivotY, boolean sheet, Runnable end) {
+    public static void hide(View v, float pivotX, float pivotY, boolean sheet, Runnable end) {
         v.animate().cancel();
         if (reduced(v.getContext()) || v.getVisibility() != View.VISIBLE) {
             v.setVisibility(View.GONE);

@@ -37,6 +37,13 @@ public final class RoiPlacer {
     private BoxView box;
     private TextView hint;
     private CaptureRegion start;
+    private LinearLayout hintBar;
+    /**
+     * The part of the display the box may use, in thousandths of the display: {minX, minY, maxX, maxY}.
+     * Until the window reports its insets it is the whole display; afterwards it excludes status bar, navigation bar
+     * and cutout, so the box and its handles can never be dragged under them (the landscape overflow).
+     */
+    private int[] limits = {0, 0, 1000, 1000};
 
     public RoiPlacer(Context context, Listener listener) {
         this.context = context;
@@ -56,6 +63,12 @@ public final class RoiPlacer {
             @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
                 super.onSizeChanged(w, h, ow, oh);
                 updateHint();
+                post(RoiPlacer.this::fitToSafeArea);
+            }
+
+            @Override public android.view.WindowInsets onApplyWindowInsets(android.view.WindowInsets insets) {
+                post(RoiPlacer.this::fitToSafeArea);
+                return super.onApplyWindowInsets(insets);
             }
         };
         root.setBackgroundColor(0x33000000);
@@ -85,6 +98,7 @@ public final class RoiPlacer {
         FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         barParams.topMargin = dp(24);
         root.addView(bar, barParams);
+        hintBar = bar;
         updateHint();
 
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
@@ -126,6 +140,31 @@ public final class RoiPlacer {
         close();
         if (r == null) listener.onCancelled();
         else listener.onSaved(r, wide);
+    }
+
+    /** Reads the real safe area of the overlay window and keeps the box and the hint bar inside it. */
+    private void fitToSafeArea() {
+        if (root == null) return;
+        th.hansub.live.geometry.ViewportMetrics m = th.hansub.live.overlay.Viewports.read(root);
+        if (m == null) return;
+        th.hansub.live.tracking.Box safe = th.hansub.live.geometry.SafeBoundsResolver.resolve(m, dp(8));
+        if (safe == null) return;
+        limits = Geometry.limits(safe.left, safe.top, safe.right, safe.bottom, m.displayW, m.displayH);
+        if (box != null) {
+            box.b = Geometry.fit(box.b, limits);
+            box.invalidate();
+        }
+        if (hintBar != null) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) hintBar.getLayoutParams();
+            th.hansub.live.tracking.Box local = safe.offset(-m.window.left, -m.window.top);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            int width = Math.min(local.width(), dp(460));
+            hintBar.setMinimumWidth(0);
+            lp.width = width;
+            lp.leftMargin = local.left + (local.width() - width) / 2;
+            lp.topMargin = local.top + dp(8);
+            hintBar.setLayoutParams(lp);
+        }
     }
 
     private void updateHint() {
@@ -178,22 +217,47 @@ public final class RoiPlacer {
     static final class Geometry {
         static final int MIN = 40;
 
+        static final int[] WHOLE = {0, 0, 1000, 1000};
+
+        /** A safe area in display pixels as thousandths of the display, rounded inwards. */
+        static int[] limits(int left, int top, int right, int bottom, int displayW, int displayH) {
+            int[] l = {(int) Math.ceil(left * 1000.0 / displayW), (int) Math.ceil(top * 1000.0 / displayH),
+                    (int) Math.floor(right * 1000.0 / displayW), (int) Math.floor(bottom * 1000.0 / displayH)};
+            l[0] = Math.max(0, Math.min(1000 - MIN, l[0]));
+            l[1] = Math.max(0, Math.min(1000 - MIN, l[1]));
+            l[2] = Math.max(l[0] + MIN, Math.min(1000, l[2]));
+            l[3] = Math.max(l[1] + MIN, Math.min(1000, l[3]));
+            return l;
+        }
+
+        /** Shrinks the box if it is bigger than the limits, then moves it inside. */
+        static int[] fit(int[] b, int[] lim) {
+            int w = Math.min(b[2] - b[0], lim[2] - lim[0]), h = Math.min(b[3] - b[1], lim[3] - lim[1]);
+            int l = Math.max(lim[0], Math.min(lim[2] - w, b[0])), t = Math.max(lim[1], Math.min(lim[3] - h, b[1]));
+            return new int[]{l, t, l + w, t + h};
+        }
+
         /** Moves the box by (dx, dy) and keeps all of it on screen. Returns {l, t, r, b}. */
-        static int[] move(int[] b, int dx, int dy) {
-            int w = b[2] - b[0], h = b[3] - b[1];
-            int l = Math.max(0, Math.min(1000 - w, b[0] + dx));
-            int t = Math.max(0, Math.min(1000 - h, b[1] + dy));
+        static int[] move(int[] b, int dx, int dy) { return move(b, dx, dy, WHOLE); }
+
+        /** Moves the box by (dx, dy) and keeps all of it inside the limits. */
+        static int[] move(int[] b, int dx, int dy, int[] lim) {
+            int w = Math.min(b[2] - b[0], lim[2] - lim[0]), h = Math.min(b[3] - b[1], lim[3] - lim[1]);
+            int l = Math.max(lim[0], Math.min(lim[2] - w, b[0] + dx));
+            int t = Math.max(lim[1], Math.min(lim[3] - h, b[1] + dy));
             return new int[]{l, t, l + w, t + h};
         }
 
         /** Drags one corner (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left) to (x, y). */
-        static int[] corner(int[] b, int which, int x, int y) {
-            x = Math.max(0, Math.min(1000, x));
-            y = Math.max(0, Math.min(1000, y));
+        static int[] corner(int[] b, int which, int x, int y) { return corner(b, which, x, y, WHOLE); }
+
+        static int[] corner(int[] b, int which, int x, int y, int[] lim) {
+            x = Math.max(lim[0], Math.min(lim[2], x));
+            y = Math.max(lim[1], Math.min(lim[3], y));
             int l = b[0], t = b[1], r = b[2], bt = b[3];
             if (which == 0 || which == 3) l = Math.min(x, r - MIN); else r = Math.max(x, l + MIN);
             if (which == 0 || which == 1) t = Math.min(y, bt - MIN); else bt = Math.max(y, t + MIN);
-            return new int[]{Math.max(0, l), Math.max(0, t), Math.min(1000, r), Math.min(1000, bt)};
+            return fit(new int[]{l, t, r, bt}, lim);
         }
     }
 
@@ -202,7 +266,7 @@ public final class RoiPlacer {
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG),
                 handle = new Paint(Paint.ANTI_ALIAS_FLAG), label = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int[] origin = new int[2];
-        private int[] b;
+        int[] b;
         private int grab = -1, lastX, lastY;
         private final RectF rect = new RectF();
 
@@ -242,7 +306,9 @@ public final class RoiPlacer {
             c.drawCircle(v[2], v[1], hr, handle);
             c.drawCircle(v[2], v[3], hr, handle);
             c.drawCircle(v[0], v[3], hr, handle);
-            c.drawText("พื้นที่ซับจีน", v[0] + dp(12), v[1] - dp(10) > dp(16) ? v[1] - dp(10) : v[3] + dp(22), label);
+            // Label above the box when there is room, else inside its top edge: never outside the window.
+            float ly = v[1] - dp(10) > dp(24) ? v[1] - dp(10) : v[1] + dp(26);
+            c.drawText("พื้นที่ตรวจจับ", Math.max(dp(8), v[0] + dp(12)), ly, label);
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
@@ -262,8 +328,8 @@ public final class RoiPlacer {
                     return grab >= 0;
                 }
                 case MotionEvent.ACTION_MOVE:
-                    if (grab == 4) b = Geometry.move(b, x - lastX, y - lastY);
-                    else if (grab >= 0) b = Geometry.corner(b, grab, x, y);
+                    if (grab == 4) b = Geometry.move(b, x - lastX, y - lastY, limits);
+                    else if (grab >= 0) b = Geometry.corner(b, grab, x, y, limits);
                     lastX = x; lastY = y;
                     invalidate();
                     return true;

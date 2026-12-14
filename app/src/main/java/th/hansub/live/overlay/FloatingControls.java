@@ -42,11 +42,16 @@ public final class FloatingControls {
         void cycleSource();
         void cycleTarget();
         void swap();
+        /** Opens the Overlay Studio over the current app. */
+        void customize();
     }
 
     private final Context context;
     private final Actions actions;
     private final SharedPreferences prefs;
+    private final InlineOverlay layer;
+    private th.hansub.live.studio.OverlayProfile profile = th.hansub.live.studio.OverlayProfile.defaults(th.hansub.live.studio.OverlayTarget.CONTROLS);
+    private android.animation.ValueAnimator settle;
     private WindowManager windows;
     private WindowManager.LayoutParams params;
     private LinearLayout root, bar, more;
@@ -57,11 +62,23 @@ public final class FloatingControls {
     private View logo;
     private boolean expanded, shrunk;
 
-    public FloatingControls(Context context, Actions actions) {
+    public FloatingControls(Context context, Actions actions, InlineOverlay layer) {
         this.context = context;
         this.actions = actions;
+        this.layer = layer;
         prefs = context.getSharedPreferences("hansub", Context.MODE_PRIVATE);
     }
+
+    /** Place and snapping come from the "controls" profile of the Overlay Studio. */
+    public void setProfile(th.hansub.live.studio.OverlayProfile p) {
+        profile = p;
+        if (root != null && !dragging) {
+            placeFromPrefs();
+            try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private boolean dragging;
 
     private int dp(float v) { return Glass.dp(context, v); }
 
@@ -161,11 +178,18 @@ public final class FloatingControls {
         LinearLayout tools = new LinearLayout(context);
         TextView again = chip("อ่านใหม่");
         again.setOnClickListener(v -> actions.refresh());
-        TextView shrink = chip("ย่อเหลือปุ่มเดียว");
+        TextView shrink = chip("ย่อ");
+        shrink.setContentDescription("ย่อแถบเหลือปุ่มเดียว");
         shrink.setOnClickListener(v -> setShrunk(true));
+        TextView studio = chip("ปรับแต่ง");
+        studio.setContentDescription("เปิดหน้าปรับแต่งการแสดงผล");
+        studio.setOnClickListener(v -> actions.customize());
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, dp(40));
         tp.rightMargin = dp(6);
         tools.addView(again, tp);
+        LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(-2, dp(40));
+        sp2.rightMargin = dp(6);
+        tools.addView(studio, sp2);
         tools.addView(shrink, new LinearLayout.LayoutParams(-2, dp(40)));
         LinearLayout.LayoutParams ttp = new LinearLayout.LayoutParams(-2, -2);
         ttp.topMargin = dp(6);
@@ -264,7 +288,12 @@ public final class FloatingControls {
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
-                        if (!dragging && Math.hypot(dx, dy) > slop) dragging = true;
+                        if (!dragging && Math.hypot(dx, dy) > slop) {
+                            dragging = true;
+                            FloatingControls.this.dragging = true;
+                            // Lifted while it follows the finger (Tasora's drag feel).
+                            if (!th.hansub.live.Motion.reduced(context)) root.animate().scaleX(1.03f).scaleY(1.03f).setDuration(th.hansub.live.motion.MotionSpec.MICRO).start();
+                        }
                         if (dragging && root != null) {
                             params.x = (int) (startX + dx);
                             params.y = (int) (startY + dy);
@@ -272,8 +301,11 @@ public final class FloatingControls {
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        FloatingControls.this.dragging = false;
+                        root.animate().scaleX(1f).scaleY(1f).setInterpolator(th.hansub.live.Motion.SPRING).setDuration(th.hansub.live.motion.MotionSpec.MORPH).start();
                         if (dragging) clampAndSave(true);
-                        else v.performClick();
+                        else if (e.getActionMasked() == MotionEvent.ACTION_UP) v.performClick();
                         return true;
                     default:
                         return true;
@@ -286,71 +318,120 @@ public final class FloatingControls {
                 return;
             }
             expanded = !expanded;
-            more.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            if (expanded) {
+                more.setVisibility(View.VISIBLE);
+                // The row grows out of the handle that was tapped.
+                if (springy()) {
+                    more.setPivotX(0f);
+                    more.setPivotY(0f);
+                    more.setAlpha(0f);
+                    more.setScaleX(0.9f);
+                    more.setScaleY(0.6f);
+                    more.animate().alpha(1f).scaleX(1f).scaleY(1f).setInterpolator(th.hansub.live.Motion.SPRING)
+                            .setDuration(th.hansub.live.Motion.spec(context).duration(th.hansub.live.motion.MotionSpec.MORPH)).start();
+                }
+            } else {
+                more.setVisibility(View.GONE);
+            }
             clampAndSave(false);
         });
     }
 
-    private int[] screen() {
-        WindowManager wm = windows;
-        if (Build.VERSION.SDK_INT >= 30 && wm != null) {
-            Rect b = wm.getCurrentWindowMetrics().getBounds();
-            return new int[]{b.width(), b.height()};
+    /** The safe area on the display, from the translation layer's real metrics (or the display before it is laid out). */
+    private th.hansub.live.tracking.Box safe() {
+        th.hansub.live.geometry.ViewportMetrics m = layer == null ? null : layer.metrics();
+        if (m == null) {
+            int[] d = Viewports.displaySize(context);
+            m = th.hansub.live.geometry.ViewportMetrics.fullScreen(d[0], d[1], 0, dp(28), 0, dp(48), context.getResources().getDisplayMetrics().density, 0);
         }
-        android.util.DisplayMetrics m = context.getResources().getDisplayMetrics();
-        return new int[]{m.widthPixels, m.heightPixels};
+        th.hansub.live.geometry.OverlayGeometry g = profile.geometry(m.landscape());
+        th.hansub.live.tracking.Box s = th.hansub.live.geometry.SafeBoundsResolver.resolve(m, m.dp(g.marginDp));
+        return s == null ? new th.hansub.live.tracking.Box(0, 0, m.displayW, m.displayH) : s;
     }
 
-    private String key() {
-        int[] s = screen();
-        return s[0] > s[1] ? "toolbar_land" : "toolbar_port";
+    private boolean landscape() {
+        int[] d = Viewports.displaySize(context);
+        return d[0] > d[1];
+    }
+
+    private th.hansub.live.tracking.Box current() {
+        int w = root == null || root.getWidth() == 0 ? dp(280) : root.getWidth();
+        int h = root == null || root.getHeight() == 0 ? dp(56) : root.getHeight();
+        return new th.hansub.live.tracking.Box(params.x, params.y, params.x + w, params.y + h);
     }
 
     private void placeFromPrefs() {
-        int[] s = screen();
-        String saved = prefs.getString(key(), null);
-        float fx = 0.5f, fy = s[0] > s[1] ? 0.05f : 0.08f;
-        if (saved != null) {
-            String[] p = saved.split(",");
-            try {
-                fx = Float.parseFloat(p[0]);
-                fy = Float.parseFloat(p[1]);
-            } catch (RuntimeException ignored) {
-                // keep the default place
-            }
-        }
-        params.x = (int) (fx * s[0]) - dp(140);
-        params.y = (int) (fy * s[1]);
-        clamp(s);
+        th.hansub.live.tracking.Box s = safe();
+        th.hansub.live.geometry.OverlayGeometry g = profile.geometry(landscape());
+        th.hansub.live.tracking.Box size = current();
+        th.hansub.live.tracking.Box b = th.hansub.live.geometry.OverlayLayoutResolver.place(
+                g.withSize(Math.max(th.hansub.live.geometry.OverlayGeometry.MIN_WIDTH, size.width() / (float) Math.max(1, s.width())), 0f),
+                s, size.height(), size.width(), size.height());
+        params.x = b.left;
+        params.y = b.top;
     }
 
-    private void clamp(int[] s) {
-        int w = root == null || root.getWidth() == 0 ? dp(280) : root.getWidth();
-        int h = root == null || root.getHeight() == 0 ? dp(56) : root.getHeight();
-        // Keep clear of the status bar and of the navigation bar or gesture area at the bottom.
-        int top = dp(28), bottom = dp(56);
-        params.x = Math.max(0, Math.min(params.x, s[0] - w));
-        params.y = Math.max(top, Math.min(params.y, s[1] - h - bottom));
+    private void clamp() {
+        th.hansub.live.tracking.Box s = safe(), c = current();
+        th.hansub.live.tracking.Box b = th.hansub.live.geometry.OverlayLayoutResolver.clamp(c, c.width(), c.height(), s);
+        params.x = b.left;
+        params.y = b.top;
     }
 
     private void clampAndSave(boolean save) {
         if (root == null) return;
         root.post(() -> {
             if (root == null) return;
-            int[] s = screen();
-            clamp(s);
-            try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
+            th.hansub.live.tracking.Box s = safe(), c = current();
+            th.hansub.live.tracking.Box b = th.hansub.live.geometry.OverlayLayoutResolver.clamp(c, c.width(), c.height(), s);
+            boolean landNow = landscape();
+            th.hansub.live.geometry.OverlayGeometry g = profile.geometry(landNow);
+            if (save && g.snap) b = th.hansub.live.geometry.OverlayLayoutResolver.snap(b, s, dp(24));
+            glideTo(b.left, b.top);
             if (save) {
-                float fx = (params.x + root.getWidth() / 2f) / s[0], fy = params.y / (float) s[1];
-                prefs.edit().putString(key(), fx + "," + fy).apply();
+                profile = profile.withGeometry(landNow, th.hansub.live.geometry.OverlayLayoutResolver.capture(g, b, s, false));
+                th.hansub.live.studio.OverlayProfiles.save(context, profile);
             }
         });
     }
 
-    /** Called after rotation: puts the bar back at the place saved for the new orientation. */
+    /** Spring and morph for the bar: off with motion Off, or when the person turned "floating bar spring" off. */
+    private boolean springy() {
+        return !th.hansub.live.Motion.spec(context).off()
+                && context.getSharedPreferences("hansub", Context.MODE_PRIVATE).getBoolean(th.hansub.live.studio.OverlayProfiles.MOTION_BUBBLES, true);
+    }
+
+    /** Moves the bar to (x, y) with a short spring (or at once when motion is off). */
+    private void glideTo(int x, int y) {
+        if (settle != null) settle.cancel();
+        th.hansub.live.motion.MotionSpec spec = th.hansub.live.Motion.spec(context);
+        int fx = params.x, fy = params.y;
+        if (!springy() || (fx == x && fy == y)) {
+            params.x = x;
+            params.y = y;
+            try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
+            return;
+        }
+        long ms = spec.duration(th.hansub.live.motion.MotionSpec.MORPH);
+        settle = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        settle.setDuration(ms);
+        settle.setInterpolator(null);
+        settle.addUpdateListener(a -> {
+            if (root == null) return;
+            float k = a.getAnimatedFraction() >= 1f ? 1f
+                    : th.hansub.live.motion.MotionSpec.spring(a.getAnimatedFraction() * ms / 1000f, th.hansub.live.motion.MotionSpec.SNAP_ZETA, th.hansub.live.motion.MotionSpec.SNAP_W);
+            params.x = Math.round(fx + (x - fx) * k);
+            params.y = Math.round(fy + (y - fy) * k);
+            try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
+        });
+        settle.start();
+    }
+
+    /** Called after rotation: puts the bar back at the place saved for the new orientation, inside the new safe area. */
     public void onRotated() {
         if (root == null) return;
         placeFromPrefs();
+        clamp();
         try { windows.updateViewLayout(root, params); } catch (RuntimeException ignored) { }
     }
 
@@ -363,6 +444,7 @@ public final class FloatingControls {
     }
 
     public void close() {
+        if (settle != null) settle.cancel();
         if (root != null && windows != null) {
             try { windows.removeView(root); } catch (RuntimeException ignored) { }
         }

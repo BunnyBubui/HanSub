@@ -67,6 +67,15 @@ jobs:
           print("::notice title=Lint totals::" + ", ".join(f"{k} {v}" for k, v in sev.most_common()))
           top = "; ".join(f"{s}/{i} {n}" for (s, i), n in ids.most_common(25))
           print("::notice title=Lint by id::" + top)
+          # Where the per-frame and touch warnings are, as one compact list (file:line), so they can be fixed without the report.
+          for wanted in ("DrawAllocation", "ClickableViewAccessibility"):
+              locs = []
+              for i in issues:
+                  loc = i.find("location")
+                  if i.get("id") == wanted and loc is not None:
+                      locs.append(os.path.basename(loc.get("file")) + ":" + loc.get("line", "?"))
+              if locs:
+                  print(f"::notice title=Lint {wanted}::" + " ".join(locs)[:900])
           shown = 0
           for i in issues:
               if i.get("severity") not in ("Error", "Fatal") or shown >= 40: continue
