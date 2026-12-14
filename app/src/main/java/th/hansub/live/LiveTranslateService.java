@@ -158,11 +158,14 @@ public class LiveTranslateService extends Service implements RecognitionListener
                 PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,LiveTranslateService.class)
                 .setAction(ACTION_STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent edit=PendingIntent.getService(this,2,new Intent(this,LiveTranslateService.class)
+                .setAction(ACTION_EDIT),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this,CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("HanSub กำลังฟังเสียงจีน")
                 .setContentText("แตะเพื่อเปิดแอป")
                 .setContentIntent(open)
+                .addAction(R.drawable.ic_notification,"ปรับซับ",edit)
                 .addAction(R.drawable.ic_notification,"หยุด",stop)
                 .setOngoing(true).setCategory(Notification.CATEGORY_SERVICE).build();
     }
