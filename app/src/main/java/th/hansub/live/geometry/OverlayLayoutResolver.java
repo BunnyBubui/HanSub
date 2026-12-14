@@ -32,7 +32,17 @@ public final class OverlayLayoutResolver {
      * chosen width (used when the geometry has automatic height); {@code minW}/{@code minH} keep controls usable.
      */
     public static Box place(OverlayGeometry g, Box safe, int contentHeight, int minW, int minH) {
+        return place(g, safe, 0, contentHeight, minW, minH);
+    }
+
+    /**
+     * Like {@link #place(OverlayGeometry, Box, int, int, int)} but a box that hugs its text: with an automatic height
+     * and a {@code contentWidth} above zero, the box is as wide as the text needs, never wider than the saved width
+     * (the saved width is the most the box may use). The anchor stays where it was, so it grows from the same edge.
+     */
+    public static Box place(OverlayGeometry g, Box safe, int contentWidth, int contentHeight, int minW, int minH) {
         int w = Math.round(g.width * safe.width());
+        if (g.autoHeight() && contentWidth > 0) w = Math.max(Math.min(minW, w), Math.min(w, contentWidth));
         int h = g.autoHeight() ? contentHeight : Math.round(g.height * safe.height());
         int ax = safe.left + Math.round(g.x * safe.width()), ay = safe.top + Math.round(g.y * safe.height());
         int left = ax - (g.column() == 0 ? 0 : g.column() == 1 ? w / 2 : w);

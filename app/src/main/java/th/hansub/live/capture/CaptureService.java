@@ -347,7 +347,8 @@ public final class CaptureService extends Service {
         if(s==null)return;
         if(translator==null){main.post(()->s.complete(job,null,new IllegalStateException("closed")));return;}
         String input=glossaryLocal && !english ? glossary.apply(job.source) : job.source;
-        translator.translate(input,(thai,error)->main.post(()->{if(!s.closed())s.complete(job,thai,error);}));
+        // Long lines go sentence by sentence, so a caption that grows only translates its new sentence.
+        th.hansub.live.translation.SentenceChain.translate(translator,input,(thai,error)->main.post(()->{if(!s.closed())s.complete(job,thai,error);}));
         th.hansub.live.subtitle.SubtitleEvent e=s.find(job.eventId);
         // The cloud is asked once per line (not per retry), when the person set it up; its answer replaces the local one.
         if(e!=null && remote!=null && endpoint.startsWith("https://") && token!=null && !token.trim().isEmpty() && cloudAsked.add(job.eventId*31+job.revision)){
@@ -400,12 +401,12 @@ public final class CaptureService extends Service {
     }
     private void onEventChanged(th.hansub.live.subtitle.SubtitleEvent e){
         if(e.status().terminal())contextFor.remove(e.id);
-        if(e.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED){
+        if(e.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED && !e.fragment()){
             // Export and saved history get every translated line, late ones included, once (a cloud answer replaces the text).
             th.hansub.live.Transcript.put("o"+e.id,e.source(),e.translated(),SystemClock.elapsedRealtime());
             if(recorded.add(e.id))th.hansub.live.data.History.record(this,"subtitle",e.source(),e.translated());
             if(e.late())renderLive();
-        }
+        }else if(e.fragment() && e.status()==th.hansub.live.subtitle.SubtitleEvent.Status.TRANSLATED)renderLive();
         if(stopping)main.post(this::refreshDrainNotification);
     }
     private void onLive(th.hansub.live.subtitle.SubtitleEvent current){

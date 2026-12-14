@@ -247,8 +247,11 @@ public final class SubtitleWindow {
         } else {
             int w = profile.style.flag(StyleKeys.MINIMIZED) ? dp(56) : Math.max(minW(), Math.round(g.width * safe.width()));
             card.setMaxHeight(g.autoHeight() ? Math.max(minH(), safe.height()) : Math.max(minH(), Math.round(g.height * safe.height())));
-            int content = Math.min(card.measureFor(Math.min(w, safe.width())), safe.height());
-            next = OverlayLayoutResolver.place(g, safe, content, minW(), minH());
+            int most = Math.min(w, safe.width());
+            // The box hugs its text: as wide as the longest line needs, never wider than the saved width.
+            int fit = profile.style.flag(StyleKeys.MINIMIZED) || !g.autoHeight() ? most : Math.max(Math.min(most, dp(150)), card.contentWidth(most));
+            int content = Math.min(card.measureFor(fit), safe.height());
+            next = OverlayLayoutResolver.place(g, safe, fit, content, minW(), minH());
         }
         apply(next);
     }
@@ -464,6 +467,13 @@ public final class SubtitleWindow {
         editing = true;
         editStart = box;
         editProfile = profile;
+        if (safe != null) {
+            // Edit the saved box at its full width, not the narrower one the text is hugging right now.
+            OverlayGeometry g = profile.geometry(landscape);
+            int most = Math.min(Math.max(minW(), Math.round(g.width * safe.width())), safe.width());
+            int content = Math.min(card.measureFor(most), safe.height());
+            apply(OverlayLayoutResolver.place(g, safe, content, minW(), minH()));
+        }
         undo.clear();
         main.removeCallbacks(holdHide);
         setHidden(false);

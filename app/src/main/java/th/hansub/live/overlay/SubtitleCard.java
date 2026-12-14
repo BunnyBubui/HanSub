@@ -263,6 +263,29 @@ public final class SubtitleCard extends View {
         return needed;
     }
 
+    /**
+     * The width the text really needs (widest line plus padding), at most {@code maxWidth}, so the box can hug its text
+     * instead of staying as wide as the saved box. Lays the text out for {@code maxWidth} first.
+     */
+    public int contentWidth(int maxWidth) {
+        measureFor(maxWidth);
+        if (minimized) return maxWidth;
+        float widest = 0f;
+        for (StaticLayout l : earlierLayouts) widest = Math.max(widest, widestLine(l));
+        widest = Math.max(widest, widestLine(srcLayout));
+        widest = Math.max(widest, widestLine(trLayout));
+        widest = Math.max(widest, widestLine(statsLayout));
+        if (widest <= 0f) return maxWidth;
+        return Math.min(maxWidth, (int) Math.ceil(widest + 2 * pad()) + 2);
+    }
+
+    private static float widestLine(Layout l) {
+        float m = 0f;
+        if (l == null) return m;
+        for (int i = 0; i < l.getLineCount(); i++) m = Math.max(m, l.getLineWidth(i));
+        return m;
+    }
+
     private static int withAlpha(int c, int a) { return (a << 24) | (c & 0x00ffffff); }
 
     @Override protected void onMeasure(int w, int h) {

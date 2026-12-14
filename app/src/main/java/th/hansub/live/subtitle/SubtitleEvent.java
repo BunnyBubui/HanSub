@@ -47,6 +47,13 @@ public final class SubtitleEvent {
     /** From the cloud translator (better context), replacing the on-device text. */
     boolean improved;
     long queuedAt;
+    /**
+     * The caption grew while this text was already being translated. The translation of this (shorter) text still
+     * finishes and is shown as the faded line above; the longer text is its {@link #successor}. Once the successor is
+     * translated the fragment disappears from the list, because the longer line says the same thing and more.
+     */
+    boolean fragment;
+    SubtitleEvent predecessor, successor;
 
     SubtitleEvent(long id, int sessionId, int sequence, int region, long detectedAt, String source, String normalized, int config) {
         this.id = id;
@@ -72,6 +79,9 @@ public final class SubtitleEvent {
     public String error() { return error; }
 
     public boolean late() { return late; }
+
+    /** A shorter version of a caption that kept growing; see the field. Not saved to history or export. */
+    public boolean fragment() { return fragment; }
 
     public long completedAt() { return completedAt; }
 

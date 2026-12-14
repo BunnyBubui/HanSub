@@ -124,4 +124,20 @@ public class GeometryTest {
         Box inline = OverlayLayoutResolver.callout(new Box(100, 600, 400, 660), 300, 60, safe, new ArrayList<>(), true, 8);
         assertEquals(new Box(100, 600, 400, 660), inline);
     }
+
+    @org.junit.Test public void boxHugsItsTextButNeverGrowsPastTheSavedWidth() {
+        Box safe = new Box(0, 0, 1000, 500);
+        // Bottom centre, 90% wide, height follows the text.
+        OverlayGeometry g = new OverlayGeometry(7, 0.5f, 0.95f, 0.9f, 0f, 10, false);
+        Box wide = OverlayLayoutResolver.place(g, safe, 0, 80, 100, 40);
+        assertEquals(900, wide.width());
+        Box hug = OverlayLayoutResolver.place(g, safe, 400, 80, 100, 40);
+        assertEquals(400, hug.width());
+        assertEquals("stays centred on the same anchor", wide.centerX(), hug.centerX());
+        assertEquals(wide.bottom, hug.bottom);
+        assertEquals("never wider than the saved box", 900, OverlayLayoutResolver.place(g, safe, 5000, 80, 100, 40).width());
+        assertEquals("never narrower than the minimum", 100, OverlayLayoutResolver.place(g, safe, 30, 80, 100, 40).width());
+        OverlayGeometry fixed = new OverlayGeometry(7, 0.5f, 0.95f, 0.9f, 0.3f, 10, false);
+        assertEquals("a box with a fixed height keeps the saved width", 900, OverlayLayoutResolver.place(fixed, safe, 400, 80, 100, 40).width());
+    }
 }

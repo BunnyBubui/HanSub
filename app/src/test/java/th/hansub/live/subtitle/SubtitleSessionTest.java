@@ -130,18 +130,58 @@ public class SubtitleSessionTest {
         assertEquals(List.of("好的", "走吧", "好的"), order(s));
     }
 
-    @Test public void h05_growingCaptionIsARevisionAndOldResultIsIgnored() {
+    @Test public void h05_growingCaptionNotYetTranslatingIsARevision() {
         Fake f = new Fake();
         SubtitleSession s = new SubtitleSession(f, new SubtitleSession.Settings());
+        SubtitleEvent busy = s.observe(0, "前一句话");
         SubtitleEvent e = s.observe(0, "你终");
-        SubtitleSession.Job first = f.last();
+        assertEquals(SubtitleEvent.Status.PENDING, e.status());
         assertSame(e, s.observe(0, "你终于来了"));
         assertEquals(1, e.revision());
-        assertEquals(1, s.events().size());
-        assertFalse("answer for the shorter text is not used", s.complete(first, "คุณ", null));
+        assertEquals(2, s.events().size());
+        assertTrue(s.complete(f.jobFor(s, "前一句话"), "ประโยคก่อนหน้า", null));
         assertEquals("你终于来了", f.last().source);
         assertTrue(s.complete(f.last(), "ในที่สุดคุณก็มาแล้ว", null));
         assertEquals("ในที่สุดคุณก็มาแล้ว", e.translated());
+        assertNotNull(busy);
+    }
+
+    @Test public void h18_captionThatGrowsDuringTranslationKeepsTranslatingAndLandsAbove() {
+        Fake f = new Fake();
+        SubtitleSession s = new SubtitleSession(f, new SubtitleSession.Settings());
+        SubtitleEvent first = s.observe(0, "你终");
+        SubtitleSession.Job firstJob = f.last();
+        SubtitleEvent longer = s.observe(0, "你终于来了");
+        assertTrue("the longer text is its own line", first != longer);
+        assertTrue(first.fragment());
+        assertEquals(0, first.revision());
+        assertEquals(2, s.events().size());
+        // The running translation is not thrown away.
+        assertTrue(s.complete(firstJob, "คุณใน", null));
+        assertEquals("คุณใน", first.translated());
+        assertEquals(List.of(first), s.previous(1));
+        assertEquals(0, s.unseenLate());
+        // The longer text is translated next and replaces the fragment.
+        assertEquals("你终于来了", f.last().source);
+        assertEquals(SubtitleEvent.Status.TRANSLATING, longer.status());
+        assertTrue(s.complete(f.last(), "ในที่สุดคุณก็มาแล้ว", null));
+        assertEquals(1, s.events().size());
+        assertSame(longer, s.events().get(0));
+        assertTrue(s.previous(2).isEmpty());
+        assertEquals(1, s.metrics().forks);
+    }
+
+    @Test public void h19_fragmentStaysWhenTheLongerLineFails() {
+        Fake f = new Fake();
+        SubtitleSession s = new SubtitleSession(f, new SubtitleSession.Settings());
+        SubtitleEvent first = s.observe(0, "你终");
+        SubtitleSession.Job firstJob = f.last();
+        SubtitleEvent longer = s.observe(0, "你终于来了");
+        s.complete(firstJob, "คุณใน", null);
+        s.complete(f.last(), null, new IllegalStateException("ไม่พร้อม"));
+        assertEquals(SubtitleEvent.Status.FAILED, longer.status());
+        assertEquals(2, s.events().size());
+        assertEquals(List.of(first), s.previous(1));
     }
 
     @Test public void h06_transientErrorsRetryALittleThenFail() {
