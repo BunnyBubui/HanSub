@@ -44,7 +44,14 @@ public final class Glass {
     /** Light: near-white page, white cards, a deep teal accent that keeps white text readable. */
     public static final int[] LIGHT_SET = {0xff0f766e, 0xfff4f4f6, 0xffffffff, 0xff15161a};
 
+    /** Ink and Jade (0.12): warm paper and ink grounds with a softer jade accent. */
+    public static final int[] DARK_JADE = {0xff5cc2ab, 0xff0f1213, 0xff181c1d, 0xffecf0ef};
+    public static final int[] LIGHT_JADE = {0xff1f7a68, 0xfff3f2ee, 0xffffffff, 0xff15191a};
+    public static final String SKIN_KEY = "skin", SKIN_JADE = "jade", SKIN_CLASSIC = "classic";
+
     public static boolean LIGHT;
+    /** True while the Ink and Jade skin is active; false keeps the classic 0.11 colours. */
+    public static boolean JADE = true;
     /** The four base colours: accent, page, panel, text. */
     public static int ACCENT, BG, PANEL, TEXT;
     /** Colours worked out from the four above. */
@@ -59,25 +66,34 @@ public final class Glass {
     /** Fills every colour from one of the two themes. */
     public static void set(boolean light) {
         LIGHT = light;
-        int[] p = light ? LIGHT_SET : DARK;
+        int[] p = JADE ? (light ? LIGHT_JADE : DARK_JADE) : (light ? LIGHT_SET : DARK);
         ACCENT = p[0]; BG = p[1]; PANEL = p[2]; TEXT = p[3];
         ACCENT_HI = mix(ACCENT, WHITE, 0.14f);
         ACCENT_LO = mix(ACCENT, BLACK, 0.10f);
-        ON_ACCENT = light ? WHITE : 0xff04211e;
+        ON_ACCENT = light ? WHITE : (JADE ? 0xff07211b : 0xff04211e);
         ACCENT_SOFT = alpha(ACCENT, light ? 0x1a : 0x24);
         TEXT2 = alpha(TEXT, light ? 0xb3 : 0xb0);
         TEXT3 = alpha(TEXT, light ? 0xa3 : 0x85);
         FILL = PANEL;
-        FILL_STRONG = light ? 0xffebebef : 0xff25272c;
-        FILL_POP = light ? WHITE : 0xff202227;
+        FILL_STRONG = light ? (JADE ? 0xffe4e2db : 0xffebebef) : (JADE ? 0xff252b2d : 0xff25272c);
+        FILL_POP = light ? WHITE : (JADE ? 0xff1f2425 : 0xff202227);
         BG_TOP = BG;
         BG_DEEP = BG;
         TINT_TOP = PANEL;
         TINT_BOTTOM = PANEL;
         GOOD = light ? 0xff1f7a4d : 0xff7fd3a1;
-        ACCENT_INK = light ? 0xff0b5f58 : ACCENT;
-        WARN = light ? 0xffa0521f : 0xfff0b27f;
+        ACCENT_INK = light ? (JADE ? 0xff176050 : 0xff0b5f58) : ACCENT;
+        WARN = JADE ? (light ? 0xff9a6212 : 0xffe3b25a) : (light ? 0xffa0521f : 0xfff0b27f);
         LINE = light ? alpha(BLACK, 0x12) : alpha(WHITE, 0x12);
+    }
+
+    /** Saved skin: Ink and Jade (default) or the classic colours of 0.11. */
+    public static boolean jadeSaved(Context c) {
+        return !SKIN_CLASSIC.equals(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(SKIN_KEY, SKIN_JADE));
+    }
+
+    public static void chooseSkin(Context c, boolean jade) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(SKIN_KEY, jade ? SKIN_JADE : SKIN_CLASSIC).apply();
     }
 
     /** Saved choice: system, light or dark. */
@@ -98,6 +114,7 @@ public final class Glass {
     /** Loads the saved theme and colours the window bars to match. Call first in onCreate. */
     public static void apply(android.app.Activity a) {
         int night = a.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        JADE = jadeSaved(a);
         set(wantsLight(choice(a), night == android.content.res.Configuration.UI_MODE_NIGHT_YES));
         android.view.Window w = a.getWindow();
         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));

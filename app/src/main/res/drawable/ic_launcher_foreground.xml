@@ -10,23 +10,23 @@
     <group android:scaleX="0.82" android:scaleY="0.82" android:pivotX="54" android:pivotY="54">
     <path
         android:pathData="M34,30 L62,30 Q68,30 68,36 L68,52 Q68,58 62,58 L42,58 L33,65 L34,58 Q28,58 28,52 L28,36 Q28,30 34,30 Z"
-        android:strokeColor="#9FE3DA"
+        android:strokeColor="#B4E6D9"
         android:strokeWidth="3.4"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M36,40 L60,40 M36,48 L50,48"
-        android:strokeColor="#9FE3DA"
+        android:strokeColor="#B4E6D9"
         android:strokeWidth="3.4"
         android:strokeLineCap="round" />
     <path
         android:pathData="M50,47 L76,47 Q82,47 82,53 L82,68 Q82,74 76,74 L75,81 L67,74 L50,74 Q44,74 44,68 L44,53 Q44,47 50,47 Z"
-        android:fillColor="#2BB3A3"
-        android:strokeColor="#0D1F21"
+        android:fillColor="#5CC2AB"
+        android:strokeColor="#0F1A18"
         android:strokeWidth="3.4"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M52,57 L74,57 M52,65 L66,65"
-        android:strokeColor="#0D1F21"
+        android:strokeColor="#0F1A18"
         android:strokeWidth="3.4"
         android:strokeLineCap="round" />
     </group>

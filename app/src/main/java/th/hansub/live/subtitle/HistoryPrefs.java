@@ -13,7 +13,7 @@ public final class HistoryPrefs {
     public static final String KEEP = "subhist_keep", VIEW = "subhist_view", PREVIOUS = "subhist_previous",
             CATCH_UP = "subhist_catchup", SOURCE = "subhist_source", TIME = "subhist_time", CAP = "subhist_cap",
             AFTER_STOP = "subhist_after_stop";
-    /** Display: latest line only (as before), latest plus previous lines, or a live history panel. */
+    /** Display: latest line only, latest plus the previous line (default since 0.12.1), or a live history panel. */
     public static final int VIEW_LATEST = 0, VIEW_PREVIOUS = 1, VIEW_PANEL = 2;
     public static final int[] CAPS = {100, 300, 500};
 
@@ -24,11 +24,11 @@ public final class HistoryPrefs {
     public static boolean keep(Context c) { return prefs(c).getBoolean(KEEP, true); }
 
     public static int view(Context c) {
-        int v = prefs(c).getInt(VIEW, VIEW_LATEST);
-        return v < VIEW_LATEST || v > VIEW_PANEL ? VIEW_LATEST : v;
+        int v = prefs(c).getInt(VIEW, VIEW_PREVIOUS);
+        return v < VIEW_LATEST || v > VIEW_PANEL ? VIEW_PREVIOUS : v;
     }
 
-    public static int previous(Context c) { return Math.max(1, Math.min(5, prefs(c).getInt(PREVIOUS, 2))); }
+    public static int previous(Context c) { return Math.max(1, Math.min(5, prefs(c).getInt(PREVIOUS, 1))); }
 
     public static boolean catchUp(Context c) { return prefs(c).getBoolean(CATCH_UP, true); }
 

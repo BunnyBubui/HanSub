@@ -222,6 +222,7 @@ public final class LiveScreenService extends Service implements FloatingControls
             // The callback must be registered before the virtual display is created (Android 14).
             projection.registerCallback(projectionCallback, main);
             loadSettings();
+            Glass.JADE = Glass.jadeSaved(this);
             Glass.set(Glass.wantsLight(Glass.choice(this),
                     (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES));
             TranslationPainter painter = new TranslationPainter(this);

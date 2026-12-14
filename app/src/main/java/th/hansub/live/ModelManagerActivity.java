@@ -24,7 +24,8 @@ import java.util.Set;
 public class ModelManagerActivity extends Activity {
     private final RemoteModelManager manager = RemoteModelManager.getInstance();
     private final Map<String, Ui.Row> packRows = new HashMap<>();
-    private final Map<String, Glass.Btn> packButtons = new HashMap<>();
+    private final Map<String, PackButton> packButtons = new HashMap<>();
+    private final Map<String, TextView> packStatus = new HashMap<>();
     private final Set<String> installed = new HashSet<>();
     private final Set<String> working = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -78,11 +79,47 @@ public class ModelManagerActivity extends Activity {
 
     private void pack(Ui.Group g, String lang, String name, String note) {
         Ui.Row row = g.row(IconView.TRANSLATE, name, note);
-        Glass.Btn b = Ui.pill(this, "ดาวน์โหลด", true);
+        PackButton b = new PackButton();
         b.setOnClickListener(v -> togglePack(lang));
-        row.trailing(b, -2, -2);
+        TextView status = Glass.text(this, "", 12, Glass.GOOD, false);
+        status.setGravity(android.view.Gravity.CENTER);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        android.widget.LinearLayout column = new android.widget.LinearLayout(this);
+        column.setOrientation(android.widget.LinearLayout.VERTICAL);
+        column.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        column.addView(b, new android.widget.LinearLayout.LayoutParams(Glass.dp(this, 44), Glass.dp(this, 44)));
+        android.widget.LinearLayout.LayoutParams sp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+        sp.topMargin = Glass.dp(this, 2);
+        column.addView(status, sp);
+        row.trailing(column, -2, -2);
         packRows.put(lang, row);
         packButtons.put(lang, b);
+        packStatus.put(lang, status);
+        b.show(false, true);
+    }
+
+    /** A round icon button: a download arrow while the pack is missing, a bin once it is installed. */
+    private final class PackButton extends android.widget.FrameLayout {
+        private final IconView glyph;
+
+        PackButton() {
+            super(ModelManagerActivity.this);
+            setClickable(true);
+            glyph = new IconView(ModelManagerActivity.this, IconView.UPDATE);
+            glyph.setWeight(2.2f);
+            addView(glyph, new android.widget.FrameLayout.LayoutParams(Glass.dp(getContext(), 20), Glass.dp(getContext(), 20),
+                    android.view.Gravity.CENTER));
+            Motion.touchable(this);
+        }
+
+        void show(boolean installed, boolean enabled) {
+            glyph.setKind(installed ? IconView.TRASH : IconView.UPDATE);
+            glyph.setTint(installed ? Glass.TEXT : Glass.ON_ACCENT);
+            setBackground(Glass.oval(installed ? Glass.FILL_STRONG : Glass.ACCENT));
+            setContentDescription(installed ? "ลบชุดภาษา" : "ดาวน์โหลดชุดภาษา");
+            setEnabled(enabled);
+            setAlpha(enabled ? 1f : 0.5f);
+        }
     }
 
     private void refreshPacks() {
@@ -94,12 +131,10 @@ public class ModelManagerActivity extends Activity {
                     for (String lang : new String[]{"zh", "th", "en", "ja", "ko"}) {
                         if (working.contains(lang)) continue;
                         boolean present = installed.contains(lang);
-                        Ui.Row r = packRows.get(lang);
-                        r.value(present ? "พร้อมใช้" : "");
-                        r.value.setTextColor(Glass.GOOD);
-                        Glass.Btn b = packButtons.get(lang);
-                        Ui.setPill(b, present ? "ลบ" : "ดาวน์โหลด", !present);
-                        b.setEnabled(!running);
+                        TextView st = packStatus.get(lang);
+                        st.setText(present ? "พร้อมใช้" : "");
+                        st.setTextColor(Glass.GOOD);
+                        packButtons.get(lang).show(present, !running);
                     }
                 })
                 .addOnFailureListener(e -> screen.notice.show("อ่านสถานะชุดภาษาไม่ได้ " + e.getClass().getSimpleName()));
@@ -112,11 +147,10 @@ public class ModelManagerActivity extends Activity {
         }
         boolean remove = installed.contains(lang);
         working.add(lang);
-        Glass.Btn b = packButtons.get(lang);
-        b.setEnabled(false);
-        Ui.Row r = packRows.get(lang);
-        r.value(remove ? "กำลังลบ" : "กำลังโหลด");
-        r.value.setTextColor(Glass.TEXT3);
+        packButtons.get(lang).show(remove, false);
+        TextView working1 = packStatus.get(lang);
+        working1.setText(remove ? "กำลังลบ" : "กำลังโหลด");
+        working1.setTextColor(Glass.TEXT3);
         TranslateRemoteModel model = new TranslateRemoteModel.Builder(lang).build();
         if (remove) {
             manager.deleteDownloadedModel(model)
@@ -134,7 +168,7 @@ public class ModelManagerActivity extends Activity {
     private void done(String lang, String error) {
         working.remove(lang);
         if (error != null) screen.notice.show(error);
-        else Motion.pop(packRows.get(lang).value);
+        else Motion.pop(packStatus.get(lang));
         refreshPacks();
     }
 
