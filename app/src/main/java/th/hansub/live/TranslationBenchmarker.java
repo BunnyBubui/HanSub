@@ -32,7 +32,7 @@ public final class TranslationBenchmarker {
             long fastMs=(SystemClock.elapsedRealtimeNanos()-startFast)/1_000_000L;
             if (!a.isSuccessful()) {
                 close(fast,first,second);
-                listener.onComplete("Fast ล้มเหลว: "+failure(a.getException()));
+                listener.onComplete("โหมดเร็วล้มเหลว "+failure(a.getException()));
                 return;
             }
             String fastThai=a.getResult();
@@ -40,21 +40,21 @@ public final class TranslationBenchmarker {
             first.translate(sample).addOnCompleteListener(b->{
                 if (!b.isSuccessful()) {
                     close(fast,first,second);
-                    listener.onComplete("Pivot ขั้น 1 ล้มเหลว: "+failure(b.getException()));
+                    listener.onComplete("ผ่านภาษาอังกฤษขั้นแรกล้มเหลว "+failure(b.getException()));
                     return;
                 }
                 second.translate(b.getResult()).addOnCompleteListener(c->{
                     long pivotMs=(SystemClock.elapsedRealtimeNanos()-startPivot)/1_000_000L;
                     if (!c.isSuccessful()) {
                         close(fast,first,second);
-                        listener.onComplete("Pivot ขั้น 2 ล้มเหลว: "+failure(c.getException()));
+                        listener.onComplete("ผ่านภาษาอังกฤษขั้นที่สองล้มเหลว "+failure(c.getException()));
                         return;
                     }
                     String pivotThai=c.getResult();
                     close(fast,first,second);
-                    listener.onComplete("ประโยคทดสอบ: "+sample+"\n\n"
-                        +"Fast: "+fastMs+" ms\n"+fastThai+"\n\n"
-                        +"Pivot: "+pivotMs+" ms\n"+pivotThai+"\n\n"
+                    listener.onComplete("ประโยคทดสอบ "+sample+"\n\n"
+                        +"โหมดเร็ว "+fastMs+" ms\n"+fastThai+"\n\n"
+                        +"ผ่านภาษาอังกฤษ "+pivotMs+" ms\n"+pivotThai+"\n\n"
                         +"เป็นการวัดเพียงประโยคเดียว รวมการเริ่มต้นโมเดล "
                         +"และไม่รวมเวลารู้จำเสียง จึงยังตัดสินความแม่นยำหรือความเร็วเฉลี่ยไม่ได้");
                 });

@@ -1,7 +1,7 @@
 name: Build HanSub and publish APK
 on:
   push:
-    branches: [main]
+    branches: [main, ui/lumora-glass, integration/r1, 'feat/**', 'fix/**']
   pull_request:
   workflow_dispatch:
 concurrency:
@@ -21,16 +21,91 @@ jobs:
       - name: Install Android SDK using preinstalled command-line tools
         run: |
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platforms;android-35" "build-tools;35.0.0"
+            "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Fetch sherpa-onnx Android library
+        run: |
+          mkdir -p app/libs
+          curl -fsSL --retry 3 -o app/libs/sherpa-onnx-2.0.2.aar \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.2/sherpa-onnx-2.0.2.aar
+          unzip -l app/libs/sherpa-onnx-2.0.2.aar | grep -E "classes.jar|libsherpa-onnx-jni.so"
       - name: Check Python server syntax
         run: python -m compileall -q backend
+      - name: Backend unit tests
+        run: |
+          python -m pip install -r backend/requirements.txt
+          cd backend
+          python -m unittest -v test_translation
       - name: Android unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Unit test summary as annotation
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          t = f = e = s = 0
+          for path in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
+              r = ET.parse(path).getroot()
+              t += int(r.get("tests", 0)); f += int(r.get("failures", 0)); e += int(r.get("errors", 0)); s += int(r.get("skipped", 0))
+          print(f"::notice title=Unit tests::{t} tests, {f} failures, {e} errors, {s} skipped")
+          PY
+      - name: Android lint (report only)
+        run: gradle --no-daemon :app:lintDebug
+      - name: Lint summary as annotations
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import collections, os, xml.etree.ElementTree as ET
+          path = "app/build/reports/lint-results-debug.xml"
+          if not os.path.exists(path):
+              print("::warning::lint report missing"); raise SystemExit(0)
+          issues = ET.parse(path).getroot().findall("issue")
+          sev = collections.Counter(i.get("severity") for i in issues)
+          ids = collections.Counter((i.get("severity"), i.get("id")) for i in issues)
+          print("::notice title=Lint totals::" + ", ".join(f"{k} {v}" for k, v in sev.most_common()))
+          top = "; ".join(f"{s}/{i} {n}" for (s, i), n in ids.most_common(25))
+          print("::notice title=Lint by id::" + top)
+          # Where the per-frame and touch warnings are, as one compact list (file:line), so they can be fixed without the report.
+          for wanted in ("DrawAllocation", "ClickableViewAccessibility"):
+              locs = []
+              for i in issues:
+                  loc = i.find("location")
+                  if i.get("id") == wanted and loc is not None:
+                      locs.append(os.path.basename(loc.get("file")) + ":" + loc.get("line", "?"))
+              if locs:
+                  print(f"::notice title=Lint {wanted}::" + " ".join(locs)[:900])
+          shown = 0
+          for i in issues:
+              if i.get("severity") not in ("Error", "Fatal") or shown >= 40: continue
+              loc = i.find("location")
+              f = os.path.relpath(loc.get("file"), os.getcwd()) if loc is not None else ""
+              line = loc.get("line", "1") if loc is not None else "1"
+              msg = i.get("message").replace("\n", " ")[:300]
+              print(f"::warning file={f},line={line},title=Lint {i.get('id')}::{msg}")
+              shown += 1
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HanSub-lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK can install over preview-ui
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BT="${ANDROID_HOME}/build-tools/35.0.0"
+          "$BT/aapt2" dump badging "$APK" | head -1
+          CERT=$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+          echo "Signer SHA-256: $CERT"
+          echo "APK SHA-256: $(sha256sum "$APK" | cut -d' ' -f1)"
+          test "$CERT" = "a38e19c9d0448610d52e55c9cc45cae3f0ec8575cbd86920d46398b801479b6c" \
+            || { echo "::error::APK is not signed with the preview-ui key"; exit 1; }
+          VC=$("$BT/aapt2" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          test "$VC" -gt 1049 || echo "::warning::versionCode $VC is not above preview-ui 1049"
       - uses: actions/upload-artifact@v4
         with:
           name: HanSub-debug-apk
@@ -54,11 +129,93 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cp dist/app-debug.apk dist/HanSub-debug.apk
-          TAG="v0.3.0-preview"
+          TAG="v0.7.0-preview"
           if ! gh release view "$TAG" --repo "$GH_REPO" > /dev/null 2>&1; then
             gh release create "$TAG" --repo "$GH_REPO" \
-              --target "$GITHUB_SHA" --title "HanSub v0.3 Preview (Debug APK)" \
+              --target "$GITHUB_SHA" --title "HanSub v0.7 Preview (Debug APK)" \
               --prerelease \
               --notes "Pre-release Android debug build. Supports Mandarin live subtitles, ML Kit translation, model manager, and optional cloud context mode. Cloud mode requires your own HTTPS backend. Not yet validated on physical devices."
           fi
           gh release upload "$TAG" dist/HanSub-debug.apk --clobber --repo "$GH_REPO"
+
+  publish-branch-preview:
+    # Always-latest download for the UI branch: one fixed link that each new build overwrites.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/ui/lumora-glass'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HanSub-debug-apk
+          path: dist
+      - name: Publish branch preview APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp dist/app-debug.apk dist/HanSub-debug.apk
+          TAG="preview-ui"
+          VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          NOTES="Preview build of the UI branch. versionCode: ${VERSION_CODE}. Commit ${GITHUB_SHA}. Debug APK, signed with the shared key so it installs over the previous preview."
+          if ! gh release view "$TAG" --repo "$GH_REPO" > /dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GH_REPO" --target "$GITHUB_SHA" \
+              --title "HanSub UI preview (latest)" --prerelease --notes "$NOTES"
+          else
+            gh release edit "$TAG" --repo "$GH_REPO" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" dist/HanSub-debug.apk --clobber --repo "$GH_REPO"
+
+  publish-feature-preview:
+    # Test builds of a feature branch: a pre-release per build, tagged preview-feat-<versionCode>. The in-app updater
+    # only follows preview-r1 tags, so these never reach people through the update check.
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/fix/'))
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HanSub-debug-apk
+          path: dist
+      - name: Publish feature preview APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          cp dist/app-debug.apk "dist/HanSub-feat-${VERSION_CODE}-debug.apk"
+          SHA=$(sha256sum "dist/HanSub-feat-${VERSION_CODE}-debug.apk" | cut -d' ' -f1)
+          TAG="preview-feat-${VERSION_CODE}"
+          NOTES="Feature branch ${GITHUB_REF_NAME} test build (debug, not validated on a device). versionCode ${VERSION_CODE}, commit ${GITHUB_SHA}. Signed with the shared preview key, installs over preview-r1. APK SHA-256: ${SHA}"
+          gh release create "$TAG" --repo "$GH_REPO" --target "$GITHUB_SHA" --prerelease \
+            --title "HanSub feature preview ${VERSION_CODE}" --notes "$NOTES" \
+            "dist/HanSub-feat-${VERSION_CODE}-debug.apk"
+
+  publish-r1-preview:
+    # One pre-release per build (new tag each time), so an APK that was already downloaded is never replaced.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/integration/r1'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HanSub-debug-apk
+          path: dist
+      - name: Publish R1 integration preview APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          cp dist/app-debug.apk "dist/HanSub-r1-${VERSION_CODE}-debug.apk"
+          SHA=$(sha256sum "dist/HanSub-r1-${VERSION_CODE}-debug.apk" | cut -d' ' -f1)
+          TAG="preview-r1-${VERSION_CODE}"
+          NOTES="R1 integration preview (debug, not validated on a device). versionCode ${VERSION_CODE}, commit ${GITHUB_SHA}. Signed with the shared preview key, installs over preview-ui. APK SHA-256: ${SHA}"
+          gh release create "$TAG" --repo "$GH_REPO" --target "$GITHUB_SHA" --prerelease \
+            --title "HanSub R1 preview ${VERSION_CODE}" --notes "$NOTES" \
+            "dist/HanSub-r1-${VERSION_CODE}-debug.apk"

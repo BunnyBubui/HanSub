@@ -8,6 +8,8 @@ import secrets
 import time
 from collections import defaultdict, deque
 from typing import Literal
+import asyncio
+from threading import Lock
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
@@ -19,15 +21,16 @@ MODELS = {
     "cloud_quality": "gemini-3.8-flash",
 }
 QUOTA_WINDOW = 60
-MAX_REQUESTS = 50
+MAX_REQUESTS = max(1, min(50, int(os.getenv("HANSUB_REQUESTS_PER_MINUTE", "50"))))
 _request_times: dict[str, deque[float]] = defaultdict(deque)
+_quota_lock = Lock()
 
 
 class TranslationRequest(BaseModel):
     text: str = Field(min_length=1, max_length=400)
     context: list[str] = Field(default_factory=list, max_length=6)
     glossary: dict[str, str] = Field(default_factory=dict)
-    mode: Literal["cloud_fast", "cloud_quality"]
+    mode: Literal["cloud_fast", "cloud_quality", "cloud_gpt", "cloud_claude"]
 
 
 class TranslationResponse(BaseModel):
@@ -46,11 +49,12 @@ def verify_quota() -> None:
     # API Gateway / Cloud Armor and a distributed rate limiter, too.
     now = time.monotonic()
     bucket = _request_times["all"]
-    while bucket and bucket[0] < now - QUOTA_WINDOW:
-        bucket.popleft()
-    if len(bucket) >= MAX_REQUESTS:
-        raise HTTPException(429, "Translation rate limit exceeded")
-    bucket.append(now)
+    with _quota_lock:
+        while bucket and bucket[0] <= now - QUOTA_WINDOW:
+            bucket.popleft()
+        if len(bucket) >= MAX_REQUESTS:
+            raise HTTPException(429, "Translation rate limit exceeded")
+        bucket.append(now)
 
 
 def build_prompt(request: TranslationRequest) -> str:
@@ -74,43 +78,75 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def provider_request(request: TranslationRequest):
+    """Explicit provider selection. No cross-provider retry or disclosure."""
+    prompt = build_prompt(request)
+    if request.mode == "cloud_gpt":
+        key = os.getenv("OPENAI_API_KEY")
+        model = os.getenv("HANSUB_OPENAI_MODEL")
+        if not key or not model:
+            raise HTTPException(503, "GPT provider not configured")
+        return ("openai", model, "https://api.openai.com/v1/chat/completions",
+                {"Authorization": f"Bearer {key}"},
+                {"model": model, "messages": [{"role": "user", "content": prompt}],
+                 "max_completion_tokens": 200})
+    if request.mode == "cloud_claude":
+        key = os.getenv("ANTHROPIC_API_KEY")
+        model = os.getenv("HANSUB_ANTHROPIC_MODEL")
+        if not key or not model:
+            raise HTTPException(503, "Claude provider not configured")
+        return ("anthropic", model, "https://api.anthropic.com/v1/messages",
+                {"x-api-key": key, "anthropic-version": "2023-06-01"},
+                {"model": model, "messages": [{"role": "user", "content": prompt}],
+                 "max_tokens": 200})
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        raise HTTPException(503, "Gemini provider not configured")
+    env = "HANSUB_GEMINI_FAST_MODEL" if request.mode == "cloud_fast" else "HANSUB_GEMINI_QUALITY_MODEL"
+    model = os.getenv(env) or MODELS[request.mode]
+    return ("gemini", model,
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            {"x-goog-api-key": key},
+            {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+             "generationConfig": {"temperature": 0.15, "maxOutputTokens": 200}})
+
+
+def extract_thai(provider: str, data: dict) -> str:
+    if provider == "openai":
+        text = data["choices"][0]["message"]["content"]
+    elif provider == "anthropic":
+        text = "".join(p.get("text", "") for p in data["content"] if p.get("type") == "text")
+    else:
+        text = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"]
+                       if not p.get("thought", False))
+    if not isinstance(text, str):
+        raise ValueError("Invalid text")
+    text = text.strip()
+    if not 0 < len(text) <= 2000 or not any("\u0e01" <= c <= "\u0e2e" for c in text):
+        raise ValueError("Invalid Thai output")
+    if any(ord(c) < 32 and c not in "\n\r\t" for c in text):
+        raise ValueError("Invalid control character")
+    return text
+
+
 @app.post("/translate", response_model=TranslationResponse)
 async def translate(request: TranslationRequest, authorization: str = Header(default="")):
-    token = authorization.removeprefix("Bearer ").strip()
-    require_auth(token)
-    verify_quota()
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise HTTPException(503, "GEMINI_API_KEY missing on server")
-    # Enforce small glossary regardless of Pydantic input size.
+    require_auth(authorization.removeprefix("Bearer ").strip())
     if len(request.glossary) > 30:
         raise HTTPException(400, "Too many glossary entries")
-    model = MODELS[request.mode]
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    payload = {
-        "contents": [{"role": "user", "parts": [{"text": build_prompt(request)}]}],
-        "generationConfig": {
-            "temperature": 0.15,
-            "maxOutputTokens": 200,
-        },
-    }
+    provider, model, url, headers, payload = provider_request(request)
+    verify_quota()
     try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            response = await client.post(
-                url, headers={"x-goog-api-key": api_key},
-                json=payload
-            )
+        async with httpx.AsyncClient(timeout=3.5, follow_redirects=False) as client:
+            response = await asyncio.wait_for(client.post(url, headers=headers, json=payload), timeout=3.5)
             response.raise_for_status()
-            data = response.json()
-            candidates = data.get("candidates") or []
-            parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-            thai = "".join(p.get("text", "") for p in parts).strip()
-            if not thai or len(thai) > 2000:
-                raise HTTPException(502, "Model output empty or invalid")
+            thai = extract_thai(provider, response.json())
             return TranslationResponse(thai=thai, model=model)
-    except httpx.TimeoutException:
+    except (httpx.TimeoutException, asyncio.TimeoutError):
         raise HTTPException(504, "Translation timed out")
-    except httpx.HTTPStatusError as error:
-        raise HTTPException(502, f"Model upstream HTTP {error.response.status_code}")
+    except httpx.HTTPStatusError:
+        raise HTTPException(502, "Model upstream HTTP error")
     except httpx.RequestError:
         raise HTTPException(502, "Model upstream network error")
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        raise HTTPException(502, "Model output invalid")

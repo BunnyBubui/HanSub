@@ -7,3 +7,13 @@ local.properties
 captures/
 *.jks
 *.keystore
+
+# Preview-only shared debug key (installs over preview-ui). Never use for stable releases.
+!app/hansub-debug.keystore
+
+# Fetched by CI
+app/libs/
+
+# Fetched by CMake at a pinned commit (see app/src/main/cpp/CMakeLists.txt)
+app/src/main/cpp/llama.cpp/
+.cxx/

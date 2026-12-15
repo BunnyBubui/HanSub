@@ -30,7 +30,7 @@ public final class TranslationStats {
             catch(NumberFormatException ignored) {}
         }
         if(tracker.size()==0) return "ยังไม่มีข้อมูลจากเครื่องนี้";
-        return "ตัวอย่าง "+tracker.size()+" ประโยค • P50 "+tracker.percentile(50)
-                +" ms • P95 "+tracker.percentile(95)+" ms";
+        return "ปกติ "+tracker.percentile(50)+" ms ช้าสุดราว "+tracker.percentile(95)
+                +" ms จาก "+tracker.size()+" ประโยค";
     }
 }
